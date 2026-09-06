@@ -1,0 +1,12 @@
+[
+  {
+    "test_id": "E001",
+    "query": "Le client C-45821 risque-t-il de churner prochainement ? Pourquoi et quelle action devons-nous entreprendre ?",
+    "customer_id": "CUST_045821",
+    "expected_intent": "retention",
+    "expected_agents": ["CustomerProfileAgent", "ChurnPredictionAgent", "ExplainabilityAgent", "StrategyRAGAgent", "RetentionAdvisorAgent"],
+    "expected_tools": ["CustomerProfileTool", "ChurnPredictionTool", "ExplainabilityTool", "StrategyRAGTool", "RetentionTool"],
+    "expected_output_fields": ["customer_id", "churn_probability", "risk_level", "top_drivers", "sources", "recommended_action"],
+    "expected_documents": ["strategie_sensibilite_prix", "strategie_incidents_paiement"]
+  }
+]

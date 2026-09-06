@@ -46,6 +46,9 @@ class SQLTool:
         "grant",
         "insert",
         "merge",
+        "pg_sleep",
+        "pg_sleep_for",
+        "pg_sleep_until",
         "refresh",
         "reindex",
         "replace",
@@ -55,10 +58,27 @@ class SQLTool:
         "vacuum",
     }
 
-    def __init__(self, config: ChurnModelConfig, default_limit: int = 200) -> None:
+    def __init__(
+        self,
+        config: ChurnModelConfig,
+        default_limit: int = 200,
+        statement_timeout_ms: int = 5000,
+    ) -> None:
         self.config = config
         self.default_limit = default_limit
+        self.statement_timeout_ms = statement_timeout_ms
         self.engine = create_engine(sqlalchemy_dsn(config.postgres_dsn))
+        self.allowed_schemas = {config.schema_name}
+        self.allowed_tables = {
+            f"{config.schema_name}.dim_customer",
+            f"{config.schema_name}.dim_agency",
+            f"{config.schema_name}.dim_geography",
+            config.feature_fqn,
+            config.label_fqn,
+            config.prediction_fqn,
+            config.retention_queue_fqn,
+            config.retention_recommendation_fqn,
+        }
 
     def query(
         self,
@@ -72,7 +92,8 @@ class SQLTool:
         executed_sql = self._with_limit(clean_sql, limit or self.default_limit)
 
         logger.info("SQLTool executing read-only query with limit=%s", limit or self.default_limit)
-        with self.engine.connect() as conn:
+        with self.engine.begin() as conn:
+            conn.execute(text("SET LOCAL statement_timeout = :timeout_ms"), {"timeout_ms": self.statement_timeout_ms})
             frame = pd.read_sql_query(text(executed_sql), conn, params=params or {})
         return SQLQueryResult(
             dataframe=frame,
@@ -97,11 +118,32 @@ class SQLTool:
         if ";" in sql.rstrip(";"):
             raise ValueError("SQLTool accepts only one SQL statement at a time.")
 
+        self._validate_table_allowlist(sql)
+
     def _with_limit(self, sql: str, limit: int) -> str:
         """Wrap SQL with a hard limit while preserving complex SELECT/WITH queries."""
-        if re.search(r"\blimit\s+\d+\b", sql, flags=re.IGNORECASE):
-            return sql.rstrip(";")
-        return f"SELECT * FROM (\n{sql.rstrip(';')}\n) AS retainflow_agent_query\nLIMIT {int(limit)}"
+        limit = min(int(limit), self.default_limit)
+        return f"SELECT * FROM (\n{sql.rstrip(';')}\n) AS retainflow_agent_query\nLIMIT {limit}"
+
+    def _validate_table_allowlist(self, sql: str) -> None:
+        references = re.findall(
+            r"\b(?:from|join)\s+([a-zA-Z_][\w]*(?:\.[a-zA-Z_][\w]*)?)",
+            sql,
+            flags=re.IGNORECASE,
+        )
+        cte_names = {
+            match.group(1).lower()
+            for match in re.finditer(r"\b([a-zA-Z_][\w]*)\s+as\s*\(", sql, flags=re.IGNORECASE)
+        }
+        for reference in references:
+            normalized = reference.lower()
+            if normalized in cte_names:
+                continue
+            if "." not in normalized:
+                continue
+            schema = normalized.split(".", 1)[0]
+            if schema not in self.allowed_schemas or normalized not in self.allowed_tables:
+                raise ValueError(f"SQL table is not in the RetainFlow allowlist: {reference}")
 
     @staticmethod
     def _normalize_sql(sql: str) -> str:

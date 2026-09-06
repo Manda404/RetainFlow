@@ -22,12 +22,15 @@ class EmailDraftingTool:
 
     def draft_from_recommendation(self, recommendation: pd.Series) -> EmailDraft:
         """Build a concise advisor message from one recommendation row."""
-        first_name = recommendation.get("first_name", "")
-        last_name = recommendation.get("last_name", "")
-        offer = recommendation.get("recommended_offer", "a personalized advisor check-in")
-        rationale = recommendation.get("decision_rationale", "")
-        next_step = recommendation.get("next_best_step", "Schedule an advisor contact.")
-        channel = str(recommendation.get("recommended_channel", "EMAIL"))
+        first_name = self._required(recommendation, "first_name")
+        last_name = self._required(recommendation, "last_name")
+        offer = self._required(recommendation, "recommended_offer")
+        next_step = self._required(recommendation, "next_best_step")
+        channel = self._required(recommendation, "recommended_channel")
+        rationale = str(recommendation.get("decision_rationale") or recommendation.get("action_reason") or "")
+        review_status = str(recommendation.get("human_review_status") or "PENDING_REVIEW")
+        if review_status.upper() == "REJECTED":
+            raise ValueError("Cannot draft an email from a rejected recommendation.")
 
         subject = "Let's review your policy"
         body = (
@@ -39,4 +42,11 @@ class EmailDraftingTool:
             f"Next step: {next_step}\n\n"
             "This message is a draft and must be approved by an advisor before sending."
         )
-        return EmailDraft(subject=subject, body=body, channel=channel)
+        return EmailDraft(subject=subject, body=body, channel=str(channel))
+
+    @staticmethod
+    def _required(recommendation: pd.Series, field: str) -> str:
+        value = recommendation.get(field)
+        if value is None or pd.isna(value) or not str(value).strip():
+            raise ValueError(f"Cannot draft email: missing required recommendation field '{field}'.")
+        return str(value)

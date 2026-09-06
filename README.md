@@ -27,6 +27,18 @@ Le projet couvre le cycle complet d'un cas d'usage data science métier :
 
 RetainFlow est donc à la fois un projet machine learning, un socle data engineering local, et une première version d'assistant métier capable de transformer des prédictions en décisions actionnables.
 
+## État Actuel
+
+RetainFlow fonctionne aujourd'hui comme une plateforme locale de démonstration avancée. Les pipelines data, le modèle CatBoost, les tables de priorité, le RAG local, l'API FastAPI et l'interface React/Vite sont présents et testés.
+
+Quelques limites sont assumées explicitement :
+
+- le scoring churn servi par les agents s'appuie sur les prédictions batch persistées dans PostgreSQL ;
+- le scoring live CatBoost existe comme frontière de service, mais reste indisponible tant que les artefacts modèle et preprocessing ne sont pas persistés ;
+- les explications SHAP exposées sont globales ou indisponibles ; elles ne sont pas présentées comme des explications locales client si les valeurs locales manquent ;
+- CrewAI pilote le plan d'orchestration des parcours client, tandis que les outils métier RetainFlow exécutent les opérations data, ML, SHAP, RAG, recommandation et email ;
+- l'API est prévue pour un usage local de développement, pas pour une exposition publique sans authentification, autorisation et rate limiting.
+
 ## Problématique
 
 Dans une compagnie d'assurance, une résiliation est rarement causée par un seul événement. Elle peut venir d'une hausse de prime, d'un sinistre mal vécu, d'un paiement rejeté, d'une faible interaction avec l'agence, d'une pression concurrentielle ou d'un manque de réponse commerciale.
@@ -79,6 +91,8 @@ RetainFlow construit une file de clients prioritaires et propose des actions de 
 
 La couche agentique transforme le projet en assistant interactif. Les agents peuvent interroger SQL, produire des KPI, rechercher dans les documents marketing, générer des graphiques, expliquer une prédiction ou rédiger un email.
 
+Pour les parcours client individuels, le `SupervisorAgent` produit une décision de routage typée puis délègue à un orchestrateur CrewAI séquentiel. CrewAI porte le plan de contrôle (`Agent`, `Task`, `Crew`, `Process`, `kickoff`) tandis que les opérations sensibles restent exécutées par les outils déterministes RetainFlow: SQL, scoring churn, SHAP, RAG, recommandation et email.
+
 ## Architecture
 
 ```mermaid
@@ -86,15 +100,16 @@ flowchart LR
   U[Utilisateur métier] --> UI[Interface web locale]
   UI --> API[FastAPI RetainFlow Agent API]
   API --> S[SupervisorAgent]
+  S --> C[CrewAI RetentionCrewOrchestrator]
 
   S --> SQLA[SQLAgent]
   S --> KPIA[KPIAgent]
-  S --> RA[RetentionAdvisorAgent]
-  S --> XA[ExplainabilityAgent]
-  S --> CPA[CustomerProfileAgent]
-  S --> RAGA[StrategyRAGAgent]
+  C --> RA[RetentionAdvisorAgent]
+  C --> XA[ExplainabilityAgent]
+  C --> CPA[CustomerProfileAgent]
+  C --> RAGA[StrategyRAGAgent]
   S --> VIZA[DataVisualizationAgent]
-  S --> EA[EmailDraftingAgent]
+  C --> EA[EmailDraftingAgent]
 
   SQLA --> SQLT[SQLTool]
   KPIA --> KPIT[KPITool]
@@ -162,8 +177,9 @@ flowchart TD
 Lecture rapide :
 
 - l'interface web envoie les questions métier à l'API FastAPI ;
-- le `SupervisorAgent` choisit les agents nécessaires selon l'intention ;
-- les agents utilisent des tools contrôlés pour interroger PostgreSQL, lire les artefacts SHAP, rechercher dans les documents RAG ou générer un graphique ;
+- le `SupervisorAgent` produit une `RoutingDecision` typée et choisit le workflow ;
+- les parcours client passent par `RetentionCrewOrchestrator`, qui construit un crew CrewAI séquentiel et appelle `kickoff` quand CrewAI est disponible ;
+- les agents utilisent des tools contrôlés pour interroger PostgreSQL, lire les artefacts SHAP, rechercher dans les documents RAG, recommander une action, générer un email ou produire un graphique ;
 - le pipeline data/ML prépare les données, entraîne CatBoost, produit les prédictions et alimente les tables de rétention utilisées par les agents.
 
 ## Structure Du Projet
@@ -174,6 +190,7 @@ RetainFlow/
 ├── config/               configuration YAML
 ├── data/                 données raw, processed et documents RAG
 ├── docs/                 documentation du projet
+├── evaluation/           scripts d'évaluation agentique
 ├── logs/                 logs locaux du projet
 ├── notebooks/            notebooks étape par étape
 ├── reports/              tableaux, figures et rapports générés
@@ -184,6 +201,15 @@ RetainFlow/
 ```
 
 Les dossiers historiques ou non essentiels ont été retirés afin de garder une architecture plus claire.
+
+Dans `src/retainflow`, les sous-modules importants sont :
+
+- `agents/` : agents spécialisés et supervisor ;
+- `crews/` : orchestration CrewAI des parcours client ;
+- `tools/` : frontières contrôlées vers SQL, RAG, SHAP, visualisation, email et scoring ;
+- `modeling/` : service de prédiction churn et contrat de features ;
+- `schemas/` : contrats Pydantic partagés entre agents et API ;
+- `retention/` : calculs de priorité et recommandations métier.
 
 ## Interface Agentique
 
@@ -201,7 +227,7 @@ Elle permet de :
 
 ## Agents Créés
 
-La couche agentique de RetainFlow est organisée autour d'un `SupervisorAgent` qui reçoit une question métier, identifie l'intention, appelle les bons agents spécialisés, puis retourne une réponse structurée avec les données, les traces SQL, les explications ou les visuels nécessaires.
+La couche agentique de RetainFlow est organisée autour d'un `SupervisorAgent` qui reçoit une question métier, identifie l'intention, puis appelle soit un agent spécialisé direct, soit le crew client. Elle retourne une réponse structurée avec les données, les traces SQL, les explications, les sources RAG, les visuels ou les brouillons d'email nécessaires.
 
 Les agents créés dans le projet sont :
 
@@ -219,13 +245,37 @@ Les agents créés dans le projet sont :
 
 Tous les agents retournent un objet commun `AgentResponse`, ce qui permet à l'API FastAPI et au frontend de manipuler de la même façon une table SQL, un graphique Plotly, une réponse textuelle, une explication SHAP ou un brouillon d'email.
 
+Les parcours client utilisent aussi des contrats Pydantic partagés : `ChatRequest`, `ChatResponse`, `RoutingDecision`, `AnalysisContext`, `CustomerProfile`, `ChurnPrediction`, `SHAPExplanation`, `RetrievedDocument`, `RetentionRecommendation`, `EmailDraft`, `AgentExecutionTrace`, `ToolExecutionTrace` et `APIErrorResponse`.
+
+## API FastAPI
+
+Endpoints principaux :
+
+| Endpoint | Rôle |
+| --- | --- |
+| `GET /health` | Liveness historique. |
+| `GET /health/live` | Vérifie que le processus API répond. |
+| `GET /health/ready` | Vérifie les dépendances légères : PostgreSQL, corpus RAG, CrewAI et mode de scoring. |
+| `POST /chat` | Point d'entrée conversationnel principal. |
+| `GET /customers/{customer_id}/profile` | Profil client 360. |
+| `POST /rag/search` | Recherche dans le corpus de stratégie marketing. |
+| `POST /sql/query` | SQL lecture seule, désactivé par défaut. |
+
+Le endpoint SQL direct reste fermé tant que la variable suivante n'est pas activée :
+
+```bash
+RETAINFLOW_ENABLE_SQL_ENDPOINT=true
+```
+
+Même activé, SQL passe par `SQLTool` : une seule requête, lecture seule, allowlist de tables/schémas, paramètres contrôlés, timeout PostgreSQL et limite de lignes.
+
 ## Corrective RAG
 
 RetainFlow utilise un RAG local sur le corpus `data/docs/strategy_marketing`. Le retriever commence par rechercher les documents les plus proches de la question utilisateur, puis applique une logique corrective si les résultats sont faibles.
 
 Le workflow est le suivant :
 
-1. recherche initiale avec TF-IDF ;
+1. recherche initiale avec un index local hybride ;
 2. évaluation du score de pertinence ;
 3. enrichissement de la requête avec du vocabulaire assurance-rétention si le score est insuffisant ;
 4. seconde recherche sur la requête corrigée ;
@@ -263,6 +313,14 @@ Installer les dépendances :
 poetry install
 ```
 
+Installer les dépendances frontend :
+
+```bash
+cd app
+npm install
+cd ..
+```
+
 Démarrer PostgreSQL :
 
 ```bash
@@ -278,13 +336,20 @@ poetry run retainflow-api
 Dans un deuxième terminal, lancer l'interface :
 
 ```bash
-python -m http.server 5500 --directory app
+cd app
+npm run dev
 ```
 
 Ouvrir ensuite :
 
 ```text
-http://127.0.0.1:5500
+http://127.0.0.1:5173
+```
+
+L'interface appelle par défaut l'API sur `http://127.0.0.1:8000`. Pour changer cette URL :
+
+```bash
+VITE_RETAINFLOW_API_BASE_URL=http://127.0.0.1:8000 npm run dev
 ```
 
 ## Commandes Utiles
@@ -319,6 +384,20 @@ Générer les recommandations :
 poetry run retainflow-build-retention-recommendations --config config/churn_model.yml
 ```
 
+Lancer les contrôles qualité :
+
+```bash
+poetry run ruff check .
+poetry run pytest
+cd app && npm run build
+```
+
+Le typage statique est utile sur les modules runtime agentiques, mais le projet contient encore de la dette mypy dans certains modules historiques de génération/ETL :
+
+```bash
+poetry run mypy src/retainflow/agents src/retainflow/crews src/retainflow/modeling src/retainflow/api src/retainflow/schemas
+```
+
 ## MLflow
 
 RetainFlow utilise un MLflow local centralisé afin de suivre les expériences, les métriques, les modèles et les artefacts.
@@ -328,3 +407,14 @@ La configuration se trouve dans :
 ```text
 config/churn_model.yml
 ```
+
+## Limites Avant Production
+
+Avant une exposition production, il reste à traiter :
+
+- persister les artefacts CatBoost et preprocessing pour activer le scoring live ;
+- produire ou stocker des valeurs SHAP locales par client, modèle et date d'observation ;
+- brancher les tools métier comme tools CrewAI natifs si l'objectif est une exécution entièrement CrewAI ;
+- ajouter authentification, autorisation, audit sécurité et rate limiting ;
+- compléter le typage global des modules de génération synthétique, ETL et pipeline ;
+- remplacer le RAG local par un index vectoriel si le corpus devient volumineux.

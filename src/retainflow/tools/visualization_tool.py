@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -190,7 +191,7 @@ class VisualizationTool:
         )
 
     @staticmethod
-    def _require_columns(dataframe: pd.DataFrame, columns: list[str | None]) -> None:
+    def _require_columns(dataframe: pd.DataFrame, columns: Sequence[str | None]) -> None:
         missing = [column for column in columns if column and column not in dataframe.columns]
         if missing:
             raise ValueError(f"Missing columns for visualization: {', '.join(missing)}")

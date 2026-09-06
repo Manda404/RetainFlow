@@ -1,0 +1,62 @@
+[
+  {
+    "test_id": "R001",
+    "category": "customer_profile",
+    "query": "Donne-moi le profil du client C-45821.",
+    "customer_id": "CUST_045821",
+    "expected_intent": "customer_profile",
+    "expected_agents": ["CustomerProfileAgent"],
+    "forbidden_agents": ["ChurnPredictionAgent", "ExplainabilityAgent", "StrategyRAGAgent", "RetentionAdvisorAgent", "EmailDraftingAgent"],
+    "expected_tools": ["CustomerProfileTool"],
+    "forbidden_tools": ["ChurnPredictionTool", "ExplainabilityTool", "StrategyRAGTool", "RetentionTool", "EmailDraftingTool"],
+    "expected_output_fields": ["customer_id"]
+  },
+  {
+    "test_id": "R002",
+    "category": "churn_prediction",
+    "query": "Quel est le risque de churn du client C-45821 ?",
+    "customer_id": "CUST_045821",
+    "expected_intent": "risk",
+    "expected_agents": ["CustomerProfileAgent", "ChurnPredictionAgent"],
+    "forbidden_agents": ["StrategyRAGAgent", "RetentionAdvisorAgent", "EmailDraftingAgent"],
+    "expected_tools": ["CustomerProfileTool", "ChurnPredictionTool"],
+    "forbidden_tools": ["StrategyRAGTool", "RetentionTool", "EmailDraftingTool"],
+    "expected_output_fields": ["customer_id", "churn_probability", "risk_level"]
+  },
+  {
+    "test_id": "R003",
+    "category": "churn_explanation",
+    "query": "Pourquoi le client C-45821 a-t-il un risque eleve ?",
+    "customer_id": "CUST_045821",
+    "expected_intent": "risk_explanation",
+    "expected_agents": ["CustomerProfileAgent", "ChurnPredictionAgent", "ExplainabilityAgent"],
+    "forbidden_agents": ["StrategyRAGAgent", "RetentionAdvisorAgent", "EmailDraftingAgent"],
+    "expected_tools": ["CustomerProfileTool", "ChurnPredictionTool", "ExplainabilityTool"],
+    "forbidden_tools": ["StrategyRAGTool", "RetentionTool", "EmailDraftingTool"],
+    "expected_output_fields": ["customer_id", "churn_probability", "risk_level", "top_drivers"]
+  },
+  {
+    "test_id": "R004",
+    "category": "retention_action",
+    "query": "Que peut-on faire pour retenir le client C-45821 ?",
+    "customer_id": "CUST_045821",
+    "expected_intent": "retention",
+    "expected_agents": ["CustomerProfileAgent", "ChurnPredictionAgent", "ExplainabilityAgent", "StrategyRAGAgent", "RetentionAdvisorAgent"],
+    "forbidden_agents": ["EmailDraftingAgent"],
+    "expected_tools": ["CustomerProfileTool", "ChurnPredictionTool", "ExplainabilityTool", "StrategyRAGTool", "RetentionTool"],
+    "forbidden_tools": ["EmailDraftingTool"],
+    "expected_output_fields": ["customer_id", "churn_probability", "risk_level", "recommended_action", "sources"]
+  },
+  {
+    "test_id": "R005",
+    "category": "email",
+    "query": "Prepare un email de retention pour C-45821.",
+    "customer_id": "CUST_045821",
+    "expected_intent": "email",
+    "expected_agents": ["CustomerProfileAgent", "ChurnPredictionAgent", "ExplainabilityAgent", "StrategyRAGAgent", "RetentionAdvisorAgent", "EmailDraftingAgent"],
+    "forbidden_agents": [],
+    "expected_tools": ["CustomerProfileTool", "ChurnPredictionTool", "ExplainabilityTool", "StrategyRAGTool", "RetentionTool", "EmailDraftingTool"],
+    "forbidden_tools": [],
+    "expected_output_fields": ["customer_id", "churn_probability", "risk_level", "generated_email"]
+  }
+]

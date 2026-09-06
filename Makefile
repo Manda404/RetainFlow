@@ -26,7 +26,7 @@ MLFLOW_PID := $(PID_DIR)/mlflow.pid
 
 .PHONY: help setup install postgres postgres-stop status data-status \
 	build-data drift train queue recommendations pipeline \
-	api api-stop app app-stop mlflow mlflow-stop start stop restart test lint format clean-logs
+	api api-stop app app-stop mlflow mlflow-stop start stop restart test eval-agentic lint format clean-logs
 
 help:
 	@echo "$(PROJECT_NAME) - commandes disponibles"
@@ -56,6 +56,7 @@ help:
 	@echo "  make status            Voir l'etat des services locaux"
 	@echo "  make data-status       Compter les principaux fichiers generes"
 	@echo "  make test              Lancer les tests"
+	@echo "  make eval-agentic      Evaluer le routage/tools/RAG avec fixtures deterministes"
 	@echo "  make lint              Lancer Ruff"
 	@echo "  make format            Formater avec Ruff"
 	@echo ""
@@ -214,6 +215,9 @@ print('Artefacts RetainFlow');\
 
 test:
 	$(POETRY) run pytest
+
+eval-agentic:
+	$(PYTHON) evaluation/run_evaluation.py
 
 lint:
 	$(POETRY) run ruff check .

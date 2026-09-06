@@ -28,6 +28,28 @@ def test_health_endpoint() -> None:
     assert response.json()["service"] == "retainflow-agent-api"
 
 
+def test_sql_endpoint_disabled_by_default() -> None:
+    client = TestClient(create_app())
+
+    response = client.post("/sql/query", json={"sql": "SELECT 1", "limit": 1})
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "The SQL endpoint is disabled."
+
+
+def test_readiness_endpoint_reports_dependency_status() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/health/ready")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] in {"ready", "degraded"}
+    assert payload["database"] in {"ok", "unavailable"}
+    assert payload["rag_index"] in {"ok", "unavailable"}
+    assert payload["crewai"] in {"ok", "unavailable"}
+
+
 def test_serialize_dataframe_response() -> None:
     dataframe = pd.DataFrame(
         {

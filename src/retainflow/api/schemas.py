@@ -43,6 +43,23 @@ class ChatResponse(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class APIErrorResponse(BaseModel):
+    """Public error envelope that avoids leaking internal exception details."""
+
+    detail: str
+    code: str = "retainflow_error"
+
+
+class ReadinessResponse(BaseModel):
+    """Dependency readiness without expensive model or agent execution."""
+
+    status: Literal["ready", "degraded"]
+    database: Literal["ok", "unavailable"]
+    rag_index: Literal["ok", "unavailable"]
+    crewai: Literal["ok", "unavailable"]
+    model_scoring_mode: Literal["persisted", "live", "unavailable"]
+
+
 class RAGSearchRequest(BaseModel):
     """Request used to retrieve targeted marketing strategy documents."""
 

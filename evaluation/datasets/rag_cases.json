@@ -1,0 +1,22 @@
+[
+  {
+    "test_id": "G001",
+    "query": "Quelle strategie appliquer a un client sensible au prix apres une hausse de prime ?",
+    "relevant_documents": ["strategie_sensibilite_prix"]
+  },
+  {
+    "test_id": "G002",
+    "query": "Client avec prelevements rejetes, retards de paiement et budget fragile",
+    "relevant_documents": ["strategie_incidents_paiement"]
+  },
+  {
+    "test_id": "G003",
+    "query": "Client insatisfait apres un sinistre recent et un delai d'indemnisation",
+    "relevant_documents": ["strategie_sinistre_recent", "strategie_insatisfaction_service"]
+  },
+  {
+    "test_id": "G004",
+    "query": "Que faire pour un renouvellement proche avec risque de churn eleve ?",
+    "relevant_documents": ["strategie_renouvellement_proche"]
+  }
+]

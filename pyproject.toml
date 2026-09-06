@@ -26,6 +26,7 @@ dependencies = [
     "plotly>=7.0.0,<8.0.0",
     "fastapi>=0.141.1,<1.0.0",
     "uvicorn[standard]>=0.52.4,<1.0.0",
+    "crewai>=1.7.0,<2.0.0",
 ]
 
 [tool.poetry]
@@ -49,6 +50,7 @@ mypy = "^1.14.1"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

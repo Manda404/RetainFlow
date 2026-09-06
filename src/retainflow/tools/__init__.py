@@ -1,10 +1,6 @@
-"""Operational tools used by RetainFlow agents.
+"""Operational tools used by RetainFlow agents."""
 
-Tools are intentionally deterministic: they connect to systems, execute a narrow
-task, and return structured data. Agents can reason around tools, but tools keep
-the execution layer predictable and testable.
-"""
-
+from retainflow.tools.churn_prediction_tool import ChurnPredictionTool
 from retainflow.tools.customer_profile_tool import CustomerProfileTool
 from retainflow.tools.email_tool import EmailDraft, EmailDraftingTool
 from retainflow.tools.explainability_tool import ExplainabilityTool
@@ -15,9 +11,10 @@ from retainflow.tools.sql_tool import SQLQueryResult, SQLTool
 from retainflow.tools.visualization_tool import VisualizationResult, VisualizationTool
 
 __all__ = [
+    "ChurnPredictionTool",
+    "CustomerProfileTool",
     "EmailDraft",
     "EmailDraftingTool",
-    "CustomerProfileTool",
     "ExplainabilityTool",
     "KPITool",
     "RetentionTool",

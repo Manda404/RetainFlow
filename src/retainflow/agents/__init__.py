@@ -1,6 +1,7 @@
 """Agent classes for RetainFlow's agentic retention workflow."""
 
 from retainflow.agents.base import AgentResponse
+from retainflow.agents.churn_prediction_agent import ChurnPredictionAgent
 from retainflow.agents.customer_profile_agent import CustomerProfileAgent
 from retainflow.agents.data_visualization_agent import DataVisualizationAgent
 from retainflow.agents.email_drafting_agent import EmailDraftingAgent
@@ -16,6 +17,7 @@ from retainflow.agents.supervisor import SupervisorAgent
 
 __all__ = [
     "AgentResponse",
+    "ChurnPredictionAgent",
     "CustomerProfileAgent",
     "DataVisualizationAgent",
     "EmailDraftingAgent",

@@ -7,6 +7,8 @@ from typing import Any
 
 import pandas as pd
 
+from retainflow.config import ChurnThresholds
+
 
 @dataclass(frozen=True)
 class CustomerReasoning:
@@ -18,6 +20,9 @@ class CustomerReasoning:
 
 class ReasoningOrchestrator:
     """Turn model outputs and SHAP context into a business explanation."""
+
+    def __init__(self, thresholds: ChurnThresholds) -> None:
+        self.thresholds = thresholds
 
     def explain_customer_risk(
         self,
@@ -97,17 +102,10 @@ class ReasoningOrchestrator:
             "mlflow_run_id": self._get(row, "mlflow_run_id"),
         }
 
-    @staticmethod
-    def _risk_band(probability: float | None) -> str | None:
+    def _risk_band(self, probability: float | None) -> str | None:
         if probability is None:
             return None
-        if probability >= 0.75:
-            return "VERY_HIGH"
-        if probability >= 0.5:
-            return "HIGH"
-        if probability >= 0.25:
-            return "MEDIUM"
-        return "LOW"
+        return self.thresholds.risk_level(probability)
 
     @staticmethod
     def _risk_band_label(risk_band: str) -> str:
@@ -119,15 +117,17 @@ class ReasoningOrchestrator:
         }
         return labels.get(risk_band, risk_band.replace("_", " ").lower())
 
-    @staticmethod
-    def _probability_interpretation(probability: float | None) -> str:
+    def _probability_interpretation(self, probability: float | None) -> str:
         if probability is None:
             return "score non disponible"
-        if probability >= 0.75:
+        very_high = self.thresholds.very_high
+        high = self.thresholds.high
+        medium = self.thresholds.medium
+        if probability >= very_high:
             return "risque tres eleve"
-        if probability >= 0.5:
+        if probability >= high:
             return "risque eleve"
-        if probability >= 0.25:
+        if probability >= medium:
             return "risque moyen"
         return "risque faible a surveiller"
 

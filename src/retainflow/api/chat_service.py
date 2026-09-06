@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 from plotly.graph_objects import Figure
@@ -97,7 +97,7 @@ def serialize_agent_response(response: AgentResponse) -> dict[str, Any]:
 
     if is_dataclass(response.data):
         payload["response_type"] = "email_draft"
-        payload["data"] = asdict(response.data)
+        payload["data"] = asdict(cast(Any, response.data))
         return _json_ready(payload)
 
     if isinstance(response.data, list | dict):

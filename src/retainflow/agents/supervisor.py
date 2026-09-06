@@ -1,8 +1,9 @@
-"""Supervisor agent that routes business questions to RetainFlow agents."""
+"""Supervisor agent that routes business questions to RetainFlow workflows."""
 
 from __future__ import annotations
 
-import pandas as pd
+import re
+from typing import Any
 
 from retainflow.agents.activity import activity_item, routing_activity
 from retainflow.agents.base import AgentResponse
@@ -18,10 +19,20 @@ from retainflow.agents.retention_advisor_agent import RetentionAdvisorAgent
 from retainflow.agents.sql_agent import SQLAgent
 from retainflow.agents.strategy_rag_agent import StrategyRAGAgent
 from retainflow.config import ChurnModelConfig
+from retainflow.crews import RetentionCrewOrchestrator
+from retainflow.schemas import IntentType, RoutingDecision
 
 
 class SupervisorAgent:
-    """Coordinate SQL, KPI, retention, explainability, email, and visualization agents."""
+    """Coordinate RetainFlow workflows with a typed routing decision."""
+
+    _customer_workflow_intents = {
+        IntentType.CUSTOMER_PROFILE,
+        IntentType.CHURN_PREDICTION,
+        IntentType.CHURN_EXPLANATION,
+        IntentType.RETENTION_RECOMMENDATION,
+        IntentType.EMAIL_DRAFT,
+    }
 
     def __init__(
         self,
@@ -37,6 +48,7 @@ class SupervisorAgent:
         llm_router: LLMRouter | None = None,
         reasoning_orchestrator: ReasoningOrchestrator | None = None,
         llm_reasoning_agent: LLMReasoningAgent | None = None,
+        retention_crew: RetentionCrewOrchestrator | None = None,
     ) -> None:
         self.config = config
         self.sql_agent = sql_agent or SQLAgent(config)
@@ -48,379 +60,105 @@ class SupervisorAgent:
         self.rag_agent = rag_agent or StrategyRAGAgent()
         self.customer_profile_agent = customer_profile_agent or CustomerProfileAgent(config)
         self.llm_router = llm_router or LLMRouter.from_env()
-        self.reasoning_orchestrator = reasoning_orchestrator or ReasoningOrchestrator()
+        self.reasoning_orchestrator = reasoning_orchestrator or ReasoningOrchestrator(config.thresholds)
         self.llm_reasoning_agent = llm_reasoning_agent or LLMReasoningAgent.from_env()
+        self.retention_crew = retention_crew or RetentionCrewOrchestrator(
+            config,
+            customer_profile_agent=self.customer_profile_agent,
+            explainability_agent=self.explainability_agent,
+            rag_agent=self.rag_agent,
+            retention_agent=self.retention_agent,
+            email_agent=self.email_agent,
+            reasoning_orchestrator=self.reasoning_orchestrator,
+            llm_reasoning_agent=self.llm_reasoning_agent,
+        )
 
     def answer(self, question: str, limit: int = 5) -> AgentResponse:
-        """Route a question to the most useful local workflow."""
-        lowered = question.lower()
-        customer_id = self._extract_customer_id(question)
-        route = self.llm_router.route(question)
-        deterministic_intent = self._deterministic_intent(lowered, customer_id)
-        intent = route.intent if route else deterministic_intent
-        routing = self._routing_metadata(route, intent)
-        if route is not None and deterministic_intent in {"strategy", "data_count", "data_query"} and route.intent != deterministic_intent:
-            intent = deterministic_intent
-            routing = {
-                "mode": "deterministic_override",
-                "intent": intent,
-                "llm_intent": route.intent,
-                "reason": "Business wording explicitly maps to a protected deterministic workflow.",
-            }
+        """Route a question to the safest supported workflow."""
+        decision = self.route(question)
+        routing = decision.model_dump(mode="json")
         activity = [
-            routing_activity(
-                "step_1",
-                intent=str(routing["intent"]),
-                mode=str(routing["mode"]),
-            )
+            routing_activity("step_1", intent=decision.intent.value, mode=decision.mode)
         ]
 
-        if intent == "customer_profile" and customer_id is None:
-            return AgentResponse(
-                agent_name="SupervisorAgent",
-                answer="Please provide a customer identifier such as CUST_000123.",
-                metadata={
-                    "steps": ["SupervisorAgent"],
-                    "routing": routing,
-                    "activity": activity,
-                },
-                business_type="text",
-            )
-
-        if intent == "unsupported":
-            activity.append(
-                activity_item(
-                    id="step_2",
-                    agent="SupervisorAgent",
-                    business_label="Capability Check",
-                    status="skipped",
-                    summary="No safe RetainFlow workflow matched the request.",
-                    details={
-                        "supported_intents": [
-                            "customer_profile",
-                            "retention",
-                            "strategy",
-                            "kpi",
-                            "visualization",
-                            "email",
-                            "data_count",
-                        ]
-                    },
-                )
-            )
-            return AgentResponse(
-                agent_name="SupervisorAgent",
-                answer=(
-                    "Je ne peux pas traiter cette demande avec les capacites RetainFlow disponibles. "
-                    "Je peux repondre sur les clients a risque, un profil client CUST_..., les strategies "
-                    "de retention, les KPI, les visualisations, les emails de retention ou certains comptages en base."
-                ),
-                metadata={
-                    "steps": ["SupervisorAgent"],
-                    "routing": routing,
-                    "activity": activity,
-                },
-                business_type="text",
-            )
-
-        if intent == "data_count":
-            sql_response = self.sql_agent.answer(question, limit=1)
-            activity.append(
-                activity_item(
-                    id="step_2",
-                    agent="SQLAgent",
-                    tool="SQLTool",
-                    business_label="Database Count",
-                    status="completed",
-                    summary=sql_response.answer,
-                    details={
-                        "rows": sql_response.metadata.get("row_count", 0),
-                        "sql": sql_response.metadata.get("sql"),
-                    },
-                )
-            )
-            return AgentResponse(
-                agent_name="SupervisorAgent",
-                answer=sql_response.answer,
-                data=sql_response.data,
-                metadata={
-                    "steps": ["SQLAgent"],
-                    "routing": routing,
-                    "sql": sql_response.metadata.get("sql"),
-                    "activity": activity,
-                },
-                business_type=sql_response.business_type,
-            )
-
-        if intent == "data_query":
-            sql_response = self.sql_agent.answer(question, limit=limit)
-            activity.append(
-                activity_item(
-                    id="step_2",
-                    agent="SQLAgent",
-                    tool="SQLTool",
-                    business_label="Customer Data Query",
-                    status="completed",
-                    summary=sql_response.answer,
-                    details={
-                        "rows": sql_response.metadata.get("row_count", 0),
-                        "sql": sql_response.metadata.get("sql"),
-                    },
-                )
-            )
-            return AgentResponse(
-                agent_name="SupervisorAgent",
-                answer=sql_response.answer,
-                data=sql_response.data,
-                metadata={
-                    "steps": ["SQLAgent"],
-                    "routing": routing,
-                    "sql": sql_response.metadata.get("sql"),
-                    "activity": activity,
-                },
-                business_type=sql_response.business_type,
-            )
-
-        if customer_id:
-            profile = self.customer_profile_agent.by_customer_id(customer_id)
-            activity.append(
-                activity_item(
-                    id="step_2",
-                    agent="CustomerProfileAgent",
-                    tool="CustomerProfileTool",
-                    business_label="Customer Data",
-                    status="completed",
-                    summary=(
-                        f"Customer profile retrieved for {customer_id}."
-                        if not self._is_empty_dataframe(profile.data)
-                        else f"Customer {customer_id} was not found."
-                    ),
-                    details={
-                        "rows": profile.metadata.get("row_count", 0),
-                        "sql": profile.metadata.get("sql"),
-                    },
-                )
-            )
-            if self._is_empty_dataframe(profile.data):
-                activity.extend(
-                    [
-                        activity_item(
-                            id="step_3",
-                            agent="ExplainabilityAgent",
-                            tool="ExplainabilityTool",
-                            business_label="Risk Explanation",
-                            status="skipped",
-                            summary="Skipped because no customer profile was found.",
-                        ),
-                        activity_item(
-                            id="step_4",
-                            agent="StrategyRAGAgent",
-                            tool="StrategyRAGTool",
-                            business_label="Retention Knowledge",
-                            status="skipped",
-                            summary="Skipped because no customer profile was found.",
-                        ),
-                    ]
-                )
-                return AgentResponse(
-                    agent_name="SupervisorAgent",
-                    answer=(
-                        f"Customer not found: {customer_id}. "
-                        "Please verify the identifier or search for another customer."
-                    ),
-                    data=profile.data,
-                    metadata={
-                        "steps": ["CustomerProfileAgent"],
-                        "routing": routing,
-                        "profile_sql": profile.metadata.get("sql"),
-                        "activity": activity,
-                    },
-                    business_type="customer_not_found",
-                )
-
-            explanations = self.explainability_agent.global_drivers(top_n=5)
-            reasoning = self.reasoning_orchestrator.explain_customer_risk(
-                customer_id=customer_id,
-                profile=profile.data,
-                shap_summary=explanations.data if isinstance(explanations.data, pd.DataFrame) else None,
-            )
-            llm_reasoning = self.llm_reasoning_agent.explain_customer_risk(
-                question=question,
-                customer_id=customer_id,
-                deterministic_answer=reasoning.answer,
-                reasoning=reasoning.metadata,
-            )
-            activity.append(
-                activity_item(
-                    id="step_3",
-                    agent="ExplainabilityAgent",
-                    tool="ExplainabilityTool",
-                    business_label="Global Risk Explanation",
-                    status="completed",
-                    summary=(
-                        "Loaded global SHAP context. Customer-specific SHAP is not available."
-                    ),
-                    details={"scope": "global", "top_n": explanations.metadata.get("top_n")},
-                    sources=[{"type": "artifact", "path": explanations.metadata.get("artifact")}],
-                )
-            )
-            activity.append(
-                activity_item(
-                    id="step_4",
-                    agent="ReasoningOrchestrator",
-                    business_label="Customer Risk Reasoning",
-                    status="completed",
-                    summary="Combined prediction, customer signals and SHAP context into a business explanation.",
-                    details={
-                        "goal": reasoning.metadata.get("goal"),
-                        "signals": len(reasoning.metadata.get("signals", [])),
-                        "shap_drivers": len(reasoning.metadata.get("shap_drivers", [])),
-                    },
-                )
-            )
-            activity.append(
-                activity_item(
-                    id="step_5",
-                    agent="LLMReasoningAgent",
-                    business_label="Final Explanation Drafting",
-                    status="completed" if llm_reasoning else "skipped",
-                    summary=(
-                        "LLM wrote the final customer explanation from verified evidence."
-                        if llm_reasoning
-                        else "LLM unavailable; deterministic explanation was used."
-                    ),
-                    details={
-                        "provider": self.llm_reasoning_agent.provider,
-                        "model": self.llm_reasoning_agent.model,
-                        "confidence": llm_reasoning.confidence if llm_reasoning else None,
-                        "used_facts": llm_reasoning.used_facts if llm_reasoning else [],
-                    },
-                )
-            )
-            steps = ["CustomerProfileAgent", "ExplainabilityAgent", "ReasoningOrchestrator"]
-            if llm_reasoning:
-                steps.append("LLMReasoningAgent")
-            return AgentResponse(
-                agent_name="SupervisorAgent",
-                answer=llm_reasoning.answer if llm_reasoning else reasoning.answer,
-                data=profile.data,
-                metadata={
-                    "steps": steps,
-                    "routing": routing,
-                    "profile_sql": profile.metadata.get("sql"),
-                    "shap_artifact": explanations.metadata.get("artifact"),
-                    "model_context": explanations.answer,
-                    "reasoning": reasoning.metadata,
-                    "llm_reasoning": {
-                        "enabled": self.llm_reasoning_agent.enabled,
-                        "used": llm_reasoning is not None,
-                        "provider": self.llm_reasoning_agent.provider,
-                        "model": self.llm_reasoning_agent.model,
-                        "confidence": llm_reasoning.confidence if llm_reasoning else None,
-                        "used_facts": llm_reasoning.used_facts if llm_reasoning else [],
-                    },
-                    "activity": activity,
-                },
-                business_type="risk_explanation",
-            )
-
-        if intent == "visualization":
-            sql_response = self.sql_agent.answer(question, limit=max(limit, 20))
-            visual_response = self.visualization_agent.answer(question, sql_response.data)
-            activity.extend(
-                [
-                    activity_item(
-                        id="step_2",
-                        agent="SQLAgent",
-                        tool="SQLTool",
-                        business_label="Customer Data",
-                        status="completed",
-                        summary=(
-                            f"Retrieved {sql_response.metadata.get('row_count', 0)} rows for visualization."
-                        ),
-                        details={
-                            "rows": sql_response.metadata.get("row_count", 0),
-                            "sql": sql_response.metadata.get("sql"),
-                        },
-                    ),
-                    activity_item(
-                        id="step_3",
-                        agent="DataVisualizationAgent",
-                        tool="VisualizationTool",
-                        business_label="Business Visualization",
-                        status="completed",
-                        summary="Generated a business chart from query results.",
-                        details={
-                            "chart_type": visual_response.metadata.get("chart_type"),
-                            "title": visual_response.metadata.get("title"),
-                        },
-                    ),
-                ]
-            )
-            return AgentResponse(
-                agent_name="SupervisorAgent",
-                answer=(
-                    "I executed a read-only SQL query and generated a visual. "
-                    f"{visual_response.answer}"
-                ),
-                data=visual_response.data,
-                metadata={
-                    "steps": ["SQLAgent", "DataVisualizationAgent"],
-                    "routing": routing,
-                    "sql": sql_response.metadata.get("sql"),
-                    "visualization": visual_response.metadata,
-                    "activity": activity,
-                },
-                business_type="visualization",
-            )
-
-        if intent == "email":
-            recommendations = self.retention_agent.top_recommendations(limit=limit)
-            draft = self.email_agent.draft_first(recommendations.data)
-            activity.extend(
-                [
+        if (
+            decision.intent == IntentType.RETENTION_RECOMMENDATION
+            and decision.customer_id is None
+            and self._asks_for_retention_ranking(question.lower())
+        ):
+            try:
+                priority = self.retention_agent.top_clients(limit=limit)
+            except Exception:
+                activity.append(
                     activity_item(
                         id="step_2",
                         agent="RetentionAdvisorAgent",
                         tool="RetentionTool",
-                        business_label="Retention Recommendations",
-                        status="completed",
-                        summary=(
-                            f"Retrieved {recommendations.metadata.get('row_count', 0)} recommendations."
-                        ),
-                        details={
-                            "rows": recommendations.metadata.get("row_count", 0),
-                            "sql": recommendations.metadata.get("sql"),
-                        },
+                        business_label="Priority Customers",
+                        status="failed",
+                        summary="Priority customer retrieval failed.",
+                        error="Retention priority source is unavailable.",
+                    )
+                )
+                return AgentResponse(
+                    agent_name="SupervisorAgent",
+                    answer=(
+                        "La liste des clients a risque n'a pas pu etre recuperee car la source "
+                        "PostgreSQL est temporairement indisponible. Aucun client fictif n'a ete retourne."
                     ),
-                    activity_item(
-                        id="step_3",
-                        agent="EmailDraftingAgent",
-                        tool="EmailDraftingTool",
-                        business_label="Email Generation",
-                        status="completed" if draft.data is not None else "skipped",
-                        summary=draft.answer,
-                        details={
-                            "recipients": 1 if draft.data is not None else 0,
-                            "channel": draft.metadata.get("channel"),
-                        },
-                    ),
-                ]
+                    metadata={
+                        "steps": ["RetentionAdvisorAgent"],
+                        "routing": routing,
+                        "activity": activity,
+                        "errors": ["RetentionAdvisorAgent: priority_source_unavailable"],
+                    },
+                    business_type="text",
+                )
+            activity.append(
+                activity_item(
+                    id="step_2",
+                    agent="RetentionAdvisorAgent",
+                    tool="RetentionTool",
+                    business_label="Priority Customers",
+                    status="completed",
+                    summary=f"Retrieved {priority.metadata.get('row_count', 0)} priority customers.",
+                    details={
+                        "rows": priority.metadata.get("row_count", 0),
+                        "sql": priority.metadata.get("sql"),
+                    },
+                )
             )
             return AgentResponse(
                 agent_name="SupervisorAgent",
-                answer=draft.answer,
-                data=draft.data,
+                answer=priority.answer,
+                data=priority.data,
                 metadata={
-                    "steps": ["RetentionAdvisorAgent", "EmailDraftingAgent"],
+                    "steps": ["RetentionAdvisorAgent"],
                     "routing": routing,
-                    "recommendation_sql": recommendations.metadata.get("sql"),
+                    "priority_sql": priority.metadata.get("sql"),
                     "activity": activity,
                 },
-                business_type="email_draft",
+                business_type="customer_ranking",
             )
 
-        if intent == "kpi":
+        if decision.intent in self._customer_workflow_intents:
+            if decision.customer_id is None:
+                return self._text_response(
+                    "Please provide a customer identifier such as CUST_000123.",
+                    decision,
+                    activity,
+                )
+            response = self.retention_crew.answer(question, limit=limit, routing_decision=decision)
+            response.metadata.setdefault("routing", routing)
+            return response
+
+        if decision.intent == IntentType.SQL_ANALYSIS:
+            return self._sql_response(question, limit, decision, activity)
+
+        if decision.intent == IntentType.VISUALIZATION:
+            return self._visualization_response(question, limit, decision, activity)
+
+        if decision.intent == IntentType.KPI_ANALYSIS:
             response = self.kpi_agent.answer(question)
             response.metadata["routing"] = routing
             response.metadata["activity"] = activity + [
@@ -446,7 +184,17 @@ class SupervisorAgent:
                 business_type="kpi",
             )
 
-        if intent == "strategy":
+        if decision.intent == IntentType.GENERAL_KNOWLEDGE:
+            if self._asks_for_churn_definition(question.lower()):
+                return self._text_response(
+                    (
+                        "Le churn designe le depart ou la perte d'un client. Dans RetainFlow, "
+                        "il correspond au risque qu'un client resilie ou ne renouvelle pas ses contrats; "
+                        "ce risque sert ensuite a prioriser les actions de retention."
+                    ),
+                    decision,
+                    activity,
+                )
             strategy = self.rag_agent.search(question, limit=3)
             strategy_activity = strategy.metadata.get("activity", [])
             rag_sources = strategy_activity[0].get("sources") if strategy_activity else None
@@ -470,113 +218,370 @@ class SupervisorAgent:
                 agent_name="SupervisorAgent",
                 answer=strategy.answer,
                 data=strategy.data,
-                metadata={
-                    "steps": ["StrategyRAGAgent"],
-                    "routing": routing,
-                    "strategy_rag": strategy.metadata,
-                    "activity": activity,
-                },
+                metadata={"steps": ["StrategyRAGAgent"], "routing": routing, "activity": activity},
                 business_type="retention_strategy",
             )
 
-        priority = self.retention_agent.top_clients(limit=limit)
-        steps = ["RetentionAdvisorAgent"]
-        answer = priority.answer
+        if self._is_greeting(question.lower()):
+            return self._text_response(
+                "Bonjour. Je peux aider sur les clients a risque, un profil CUST_..., une explication churn, une strategie de retention, un KPI ou une visualisation.",
+                decision,
+                activity,
+            )
+
+        return self._text_response(
+            "Je ne peux pas traiter cette demande avec les capacites RetainFlow disponibles. "
+            "Je peux repondre sur les clients a risque, un profil client CUST_..., les strategies "
+            "de retention, les KPI, les visualisations, les emails de retention ou certains comptages en base.",
+            decision,
+            activity
+            + [
+                activity_item(
+                    id="step_2",
+                    agent="SupervisorAgent",
+                    business_label="Capability Check",
+                    status="skipped",
+                    summary="No safe RetainFlow workflow matched the request.",
+                )
+            ],
+        )
+
+    def route(self, question: str) -> RoutingDecision:
+        """Return a typed route, using deterministic rules before optional LLM."""
+        customer_id = self._extract_customer_id(question)
+        deterministic = self._deterministic_decision(question, customer_id)
+        if deterministic.confidence >= 0.85:
+            return deterministic
+
+        route = self.llm_router.route(question)
+        if route is None:
+            return deterministic
+
+        llm_intent = self._legacy_to_intent(route.intent)
+        if deterministic.intent in {
+            IntentType.SQL_ANALYSIS,
+            IntentType.VISUALIZATION,
+            IntentType.KPI_ANALYSIS,
+            IntentType.GENERAL_KNOWLEDGE,
+        }:
+            deterministic.mode = "deterministic_override"
+            deterministic.reason = (
+                f"Business wording explicitly maps to a protected workflow; llm_intent={route.intent}."
+            )
+            return deterministic
+        return self._decision_for(
+            llm_intent,
+            question,
+            customer_id,
+            confidence=route.confidence,
+            mode="llm",
+            reason=route.reason,
+        )
+
+    def _sql_response(
+        self,
+        question: str,
+        limit: int,
+        decision: RoutingDecision,
+        activity: list[dict[str, Any]],
+    ) -> AgentResponse:
+        try:
+            sql_response = self.sql_agent.answer(question, limit=limit)
+        except Exception:
+            activity.append(
+                activity_item(
+                    id="step_2",
+                    agent="SQLAgent",
+                    tool="SQLTool",
+                    business_label="Database Query",
+                    status="failed",
+                    summary="Database query failed.",
+                    error="Database query source is unavailable or rejected.",
+                )
+            )
+            return AgentResponse(
+                agent_name="SupervisorAgent",
+                answer=(
+                    "La requete data n'a pas pu etre executee avec les garde-fous RetainFlow. "
+                    "Aucune donnee fictive n'a ete retournee."
+                ),
+                metadata={
+                    "steps": ["SQLAgent"],
+                    "routing": decision.model_dump(mode="json"),
+                    "activity": activity,
+                    "errors": ["SQLAgent: query_unavailable"],
+                },
+                business_type="text",
+            )
+        activity.append(
+            activity_item(
+                id="step_2",
+                agent="SQLAgent",
+                tool="SQLTool",
+                business_label="Database Query",
+                status="completed",
+                summary=sql_response.answer,
+                details={
+                    "rows": sql_response.metadata.get("row_count", 0),
+                    "sql": sql_response.metadata.get("sql"),
+                },
+            )
+        )
+        return AgentResponse(
+            agent_name="SupervisorAgent",
+            answer=sql_response.answer,
+            data=sql_response.data,
+            metadata={
+                "steps": ["SQLAgent"],
+                "routing": decision.model_dump(mode="json"),
+                "sql": sql_response.metadata.get("sql"),
+                "activity": activity,
+            },
+            business_type=sql_response.business_type,
+        )
+
+    def _visualization_response(
+        self,
+        question: str,
+        limit: int,
+        decision: RoutingDecision,
+        activity: list[dict[str, Any]],
+    ) -> AgentResponse:
+        try:
+            sql_response = self.sql_agent.answer(question, limit=max(limit, 20))
+            visual_response = self.visualization_agent.answer(question, sql_response.data)
+        except Exception:
+            activity.append(
+                activity_item(
+                    id="step_2",
+                    agent="SQLAgent",
+                    tool="SQLTool",
+                    business_label="Customer Data",
+                    status="failed",
+                    summary="Visualization data query failed.",
+                    error="Visualization source data is unavailable.",
+                )
+            )
+            return AgentResponse(
+                agent_name="SupervisorAgent",
+                answer=(
+                    "La visualisation n'a pas pu etre produite car les donnees source sont "
+                    "temporairement indisponibles."
+                ),
+                metadata={
+                    "steps": ["SQLAgent"],
+                    "routing": decision.model_dump(mode="json"),
+                    "activity": activity,
+                    "errors": ["DataVisualizationAgent: source_data_unavailable"],
+                },
+                business_type="text",
+            )
         activity.extend(
             [
                 activity_item(
                     id="step_2",
-                    agent="RetentionAdvisorAgent",
-                    tool="RetentionTool",
-                    business_label="Priority Customers",
+                    agent="SQLAgent",
+                    tool="SQLTool",
+                    business_label="Customer Data",
                     status="completed",
-                    summary=f"Retrieved {priority.metadata.get('row_count', 0)} priority customers.",
+                    summary=f"Retrieved {sql_response.metadata.get('row_count', 0)} rows for visualization.",
                     details={
-                        "rows": priority.metadata.get("row_count", 0),
-                        "sql": priority.metadata.get("sql"),
+                        "rows": sql_response.metadata.get("row_count", 0),
+                        "sql": sql_response.metadata.get("sql"),
                     },
-                )
+                ),
+                activity_item(
+                    id="step_3",
+                    agent="DataVisualizationAgent",
+                    tool="VisualizationTool",
+                    business_label="Business Visualization",
+                    status="completed",
+                    summary="Generated a business chart from query results.",
+                    details={
+                        "chart_type": visual_response.metadata.get("chart_type"),
+                        "title": visual_response.metadata.get("title"),
+                    },
+                ),
             ]
         )
-        metadata = {
-            "steps": steps,
-            "routing": routing,
-            "priority_sql": priority.metadata.get("sql"),
-            "activity": activity,
-        }
+        return AgentResponse(
+            agent_name="SupervisorAgent",
+            answer=f"I executed a read-only SQL query and generated a visual. {visual_response.answer}",
+            data=visual_response.data,
+            metadata={
+                "steps": ["SQLAgent", "DataVisualizationAgent"],
+                "routing": decision.model_dump(mode="json"),
+                "sql": sql_response.metadata.get("sql"),
+                "visualization": visual_response.metadata,
+                "activity": activity,
+            },
+            business_type="visualization",
+        )
+
+    @staticmethod
+    def _text_response(
+        answer: str,
+        decision: RoutingDecision,
+        activity: list[dict[str, Any]],
+    ) -> AgentResponse:
         return AgentResponse(
             agent_name="SupervisorAgent",
             answer=answer,
-            data=priority.data,
-            metadata=metadata,
-            business_type="customer_ranking",
+            metadata={
+                "steps": ["SupervisorAgent"],
+                "routing": decision.model_dump(mode="json"),
+                "activity": activity,
+            },
+            business_type="text",
         )
+
+    def _deterministic_decision(
+        self,
+        question: str,
+        customer_id: str | None,
+    ) -> RoutingDecision:
+        lowered = question.lower()
+        if customer_id:
+            wants_email = any(term in lowered for term in ("email", "mail", "message", "redige", "rédige", "draft"))
+            wants_action = any(term in lowered for term in ("retenir", "retention", "rétention", "action", "recommande", "faire", "offre"))
+            wants_why = any(term in lowered for term in ("pourquoi", "why", "explain", "explique", "facteur", "shap"))
+            wants_risk = any(term in lowered for term in ("churn", "risque", "risk", "attrition"))
+            if wants_email:
+                return self._decision_for(IntentType.EMAIL_DRAFT, question, customer_id)
+            if wants_action:
+                return self._decision_for(IntentType.RETENTION_RECOMMENDATION, question, customer_id)
+            if wants_why:
+                return self._decision_for(IntentType.CHURN_EXPLANATION, question, customer_id)
+            if wants_risk:
+                return self._decision_for(IntentType.CHURN_PREDICTION, question, customer_id)
+            return self._decision_for(IntentType.CUSTOMER_PROFILE, question, customer_id)
+        if any(word in lowered for word in ("chart", "graph", "plot", "visual", "visualize", "visualise", "visuel")):
+            return self._decision_for(IntentType.VISUALIZATION, question, customer_id)
+        if self._asks_for_data_count(lowered) or self._asks_for_data_query(lowered):
+            return self._decision_for(IntentType.SQL_ANALYSIS, question, customer_id)
+        if any(word in lowered for word in ("kpi", "metric", "metrics", "rate", "taux", "volume", "distribution", "repartition")):
+            return self._decision_for(IntentType.KPI_ANALYSIS, question, customer_id)
+        if any(word in lowered for word in ("strategie", "stratégie", "marketing", "campagne", "cible", "offre", "strategy", "campaign", "target", "offer", "prix", "tarif", "remise", "levier", "leviers")):
+            return self._decision_for(IntentType.GENERAL_KNOWLEDGE, question, customer_id)
+        if self._asks_for_retention_ranking(lowered):
+            return self._decision_for(IntentType.RETENTION_RECOMMENDATION, question, customer_id, confidence=0.8)
+        if any(term in lowered for term in ("email", "mail", "message", "redige", "rédige", "envoie")):
+            return self._decision_for(IntentType.EMAIL_DRAFT, question, customer_id)
+        if any(term in lowered for term in ("risque", "risk", "score", "churn", "attrition")):
+            if self._asks_for_churn_definition(lowered):
+                return self._decision_for(IntentType.GENERAL_KNOWLEDGE, question, customer_id)
+            return self._decision_for(IntentType.CHURN_PREDICTION, question, customer_id)
+        if any(term in lowered for term in ("pourquoi", "why", "explique", "facteur", "celui-ci")):
+            return self._decision_for(IntentType.CHURN_EXPLANATION, question, customer_id)
+        if any(term in lowered for term in ("faire", "action", "recommande", "retenir")):
+            return self._decision_for(IntentType.RETENTION_RECOMMENDATION, question, customer_id)
+        if any(word in lowered for word in ("bonjour", "hello", "salut", "churn")):
+            if any(word in lowered for word in ("bonjour", "hello", "salut")):
+                return self._decision_for(IntentType.UNKNOWN, question, customer_id, confidence=1.0)
+            return self._decision_for(IntentType.GENERAL_KNOWLEDGE, question, customer_id)
+        return self._decision_for(IntentType.UNKNOWN, question, customer_id, confidence=0.5)
+
+    @staticmethod
+    def _decision_for(
+        intent: IntentType,
+        question: str,
+        customer_id: str | None,
+        *,
+        confidence: float = 1.0,
+        mode: str = "deterministic",
+        reason: str | None = None,
+    ) -> RoutingDecision:
+        agents_by_intent = {
+            IntentType.CUSTOMER_PROFILE: ["CustomerProfileAgent"],
+            IntentType.CHURN_PREDICTION: ["CustomerProfileAgent", "ChurnPredictionAgent"],
+            IntentType.CHURN_EXPLANATION: [
+                "CustomerProfileAgent",
+                "ChurnPredictionAgent",
+                "ExplainabilityAgent",
+            ],
+            IntentType.RETENTION_RECOMMENDATION: [
+                "CustomerProfileAgent",
+                "ChurnPredictionAgent",
+                "ExplainabilityAgent",
+                "StrategyRAGAgent",
+                "RetentionAdvisorAgent",
+            ],
+            IntentType.EMAIL_DRAFT: [
+                "CustomerProfileAgent",
+                "ChurnPredictionAgent",
+                "ExplainabilityAgent",
+                "StrategyRAGAgent",
+                "RetentionAdvisorAgent",
+                "EmailDraftingAgent",
+            ],
+            IntentType.SQL_ANALYSIS: ["SQLAgent"],
+            IntentType.KPI_ANALYSIS: ["KPIAgent"],
+            IntentType.VISUALIZATION: ["SQLAgent", "DataVisualizationAgent"],
+            IntentType.GENERAL_KNOWLEDGE: ["StrategyRAGAgent"],
+            IntentType.UNKNOWN: ["SupervisorAgent"],
+        }
+        tools_by_intent = {
+            IntentType.CUSTOMER_PROFILE: ["CustomerProfileTool"],
+            IntentType.CHURN_PREDICTION: ["CustomerProfileTool", "ChurnPredictionTool"],
+            IntentType.CHURN_EXPLANATION: [
+                "CustomerProfileTool",
+                "ChurnPredictionTool",
+                "ExplainabilityTool",
+            ],
+            IntentType.RETENTION_RECOMMENDATION: [
+                "CustomerProfileTool",
+                "ChurnPredictionTool",
+                "ExplainabilityTool",
+                "StrategyRAGTool",
+                "RetentionTool",
+            ],
+            IntentType.EMAIL_DRAFT: [
+                "CustomerProfileTool",
+                "ChurnPredictionTool",
+                "ExplainabilityTool",
+                "StrategyRAGTool",
+                "RetentionTool",
+                "EmailDraftingTool",
+            ],
+            IntentType.SQL_ANALYSIS: ["SQLTool"],
+            IntentType.KPI_ANALYSIS: ["KPITool"],
+            IntentType.VISUALIZATION: ["SQLTool", "VisualizationTool"],
+            IntentType.GENERAL_KNOWLEDGE: ["StrategyRAGTool"],
+            IntentType.UNKNOWN: [],
+        }
+        return RoutingDecision(
+            intent=intent,
+            customer_id=customer_id,
+            required_agents=agents_by_intent[intent],
+            required_tools=tools_by_intent[intent],
+            confidence=confidence,
+            mode=mode,  # type: ignore[arg-type]
+            reason=reason or f"Deterministic route for: {question[:120]}",
+        )
+
+    @staticmethod
+    def _legacy_to_intent(intent: str) -> IntentType:
+        return {
+            "customer_profile": IntentType.CUSTOMER_PROFILE,
+            "retention": IntentType.RETENTION_RECOMMENDATION,
+            "strategy": IntentType.GENERAL_KNOWLEDGE,
+            "kpi": IntentType.KPI_ANALYSIS,
+            "visualization": IntentType.VISUALIZATION,
+            "email": IntentType.EMAIL_DRAFT,
+            "data_count": IntentType.SQL_ANALYSIS,
+            "data_query": IntentType.SQL_ANALYSIS,
+        }.get(intent, IntentType.UNKNOWN)
 
     @staticmethod
     def _extract_customer_id(question: str) -> str | None:
         """Extract a RetainFlow customer identifier from a natural-language question."""
-        import re
-
         match = re.search(r"\bCUST[_-]\d+\b", question, flags=re.IGNORECASE)
-        return match.group(0).replace("-", "_").upper() if match else None
-
-    @staticmethod
-    def _deterministic_intent(lowered_question: str, customer_id: str | None = None) -> str:
-        """Fallback route when the optional LLM supervisor is unavailable."""
-        if customer_id:
-            return "customer_profile"
-        if any(
-            word in lowered_question
-            for word in ("chart", "graph", "plot", "visual", "visualize", "visualise", "visuel")
-        ):
-            return "visualization"
-        if SupervisorAgent._asks_for_data_count(lowered_question):
-            return "data_count"
-        if SupervisorAgent._asks_for_data_query(lowered_question):
-            return "data_query"
-        if any(word in lowered_question for word in ("email", "mail", "message", "draft")):
-            return "email"
-        if any(
-            word in lowered_question
-            for word in (
-                "kpi",
-                "metric",
-                "metrics",
-                "rate",
-                "taux",
-                "volume",
-                "distribution",
-                "repartition",
-            )
-        ):
-            return "kpi"
-        if any(
-            word in lowered_question
-            for word in (
-                "strategie",
-                "stratégie",
-                "marketing",
-                "campagne",
-                "cible",
-                "offre",
-                "strategy",
-                "campaign",
-                "target",
-                "offer",
-                "price-sensitive",
-                "prix",
-                "tarif",
-                "remise",
-                "levier",
-                "leviers",
-                "sensible au prix",
-                "sensibles au prix",
-            )
-        ):
-            return "strategy"
-        if SupervisorAgent._asks_for_retention_ranking(lowered_question):
-            return "retention"
-        return "unsupported"
+        if match:
+            return match.group(0).replace("-", "_").upper()
+        short_match = re.search(r"\bC-(\d+)\b", question, flags=re.IGNORECASE)
+        if short_match:
+            return f"CUST_{int(short_match.group(1)):06d}"
+        return None
 
     @staticmethod
     def _asks_for_data_count(lowered_question: str) -> bool:
@@ -621,17 +626,23 @@ class SupervisorAgent:
         )
 
     @staticmethod
-    def _routing_metadata(route, fallback_intent: str) -> dict[str, object]:
-        """Expose whether routing came from the LLM supervisor or fallback logic."""
-        if route is None:
-            return {"mode": "deterministic_fallback", "intent": fallback_intent}
-        return {
-            "mode": "llm",
-            "intent": route.intent,
-            "confidence": route.confidence,
-            "reason": route.reason,
-        }
+    def _asks_for_churn_definition(lowered_question: str) -> bool:
+        return "churn" in lowered_question and any(
+            term in lowered_question
+            for term in (
+                "qu'est-ce",
+                "qu’est-ce",
+                "qu est-ce",
+                "qu est ce",
+                "c'est quoi",
+                "c est quoi",
+                "definition",
+                "définition",
+                "what is",
+            )
+        )
 
     @staticmethod
-    def _is_empty_dataframe(value) -> bool:
-        return isinstance(value, pd.DataFrame) and value.empty
+    def _is_greeting(lowered_question: str) -> bool:
+        normalized = lowered_question.strip(" .!?")
+        return normalized in {"bonjour", "hello", "salut", "bonsoir"}

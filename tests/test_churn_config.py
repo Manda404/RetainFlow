@@ -1,3 +1,4 @@
+from retainflow.agents.reasoning_orchestrator import ReasoningOrchestrator
 from retainflow.config import ChurnModelConfig, load_churn_model_config
 from retainflow.logging import PROJECT_ROOT
 
@@ -70,6 +71,26 @@ def test_load_churn_model_config_uses_yaml_mlflow_backend(monkeypatch) -> None:
 
     assert config.mlflow_tracking_uri == "sqlite:////Users/surelmanda/.mlflow/mlflow.db"
     assert config.mlflow_artifact_uri == "file:///Users/surelmanda/.mlflow/artifacts"
+
+
+def test_churn_thresholds_separate_classification_and_business_bands() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+
+    assert config.thresholds.classification_threshold == 0.14
+    assert config.thresholds.medium == 0.14
+    assert config.thresholds.high == 0.5
+    assert config.thresholds.very_high == 0.75
+    assert config.thresholds.predicted_label(0.2) == 1
+    assert config.thresholds.risk_level(0.2) == "MEDIUM"
+    assert config.thresholds.risk_level(0.8) == "VERY_HIGH"
+
+
+def test_reasoning_orchestrator_uses_configured_thresholds() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    reasoning = ReasoningOrchestrator(config.thresholds)
+
+    assert reasoning._risk_band(0.2) == "MEDIUM"
+    assert reasoning._probability_interpretation(0.2) == "risque moyen"
 
 
 def test_load_churn_model_config_from_notebooks_cwd(monkeypatch) -> None:

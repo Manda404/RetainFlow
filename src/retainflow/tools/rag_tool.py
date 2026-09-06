@@ -35,8 +35,11 @@ class StrategyRAGTool:
                     "document_id": result.document_id,
                     "title": result.title,
                     "path": str(result.path),
+                    "source": result.source,
                     "score": result.score,
+                    "content": result.content,
                     "preview": result.preview,
+                    "metadata": result.metadata or {},
                 }
                 for result in results
             ]

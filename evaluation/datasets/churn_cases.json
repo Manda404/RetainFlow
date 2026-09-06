@@ -1,0 +1,7 @@
+[
+  {
+    "test_id": "M001",
+    "status": "NOT_AVAILABLE",
+    "reason": "Requires a labelled evaluation extract joining real churn labels with persisted model probabilities."
+  }
+]

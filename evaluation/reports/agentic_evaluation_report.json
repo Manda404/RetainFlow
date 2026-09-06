@@ -1,0 +1,1077 @@
+{
+  "audit": {
+    "agents": [
+      "SupervisorAgent",
+      "CustomerProfileAgent",
+      "ChurnPredictionAgent",
+      "ExplainabilityAgent",
+      "StrategyRAGAgent",
+      "RetentionAdvisorAgent",
+      "EmailDraftingAgent",
+      "SQLAgent",
+      "KPIAgent",
+      "DataVisualizationAgent"
+    ],
+    "tools": [
+      "CustomerProfileTool",
+      "ChurnPredictionTool",
+      "ExplainabilityTool",
+      "StrategyRAGTool",
+      "RetentionTool",
+      "EmailDraftingTool",
+      "SQLTool",
+      "KPITool",
+      "VisualizationTool"
+    ],
+    "supervisor": "SupervisorAgent routes customer-id requests to RetentionCrewOrchestrator and keeps SQL/KPI/RAG/visual routes.",
+    "crewai_process": "Sequential adapter with deterministic fallback; native CrewAI execution is detected but not required for fast CI.",
+    "churn_model": "Persisted churn probabilities in churn_label.csv and PostgreSQL churn_prediction table.",
+    "shap": "Global SHAP artifact reports/tables/shap_summary.csv; customer-local SHAP is not yet persisted.",
+    "rag": "Local TF-IDF StrategyRetriever over data/docs/strategy_marketing.",
+    "schemas": "AnalysisContext, ChurnPrediction, SHAPExplanation, RetrievedDocument, RetentionRecommendation.",
+    "fastapi": "/health, /chat, /customers/{id}/profile, /rag/search, /sql/query.",
+    "traces": "metadata.activity, agents_used, tools_used, execution_order, latency_ms, errors.",
+    "tests": "Existing unit tests plus agentic evaluation tests.",
+    "missing": [
+      "Native CrewAI task telemetry",
+      "Customer-level SHAP values aligned by observation/model version",
+      "LLM token usage/cost capture",
+      "Persistent evaluation history dashboard"
+    ]
+  },
+  "routing": {
+    "summary": {
+      "routing_accuracy": 1.0,
+      "agent_precision": 0.7881,
+      "agent_recall": 1.0,
+      "agent_f1": 0.8712,
+      "unnecessary_agent_call_rate": 0.0,
+      "missing_agent_rate": 0.0
+    },
+    "cases": [
+      {
+        "test_id": "R001",
+        "passed": true,
+        "metrics": {
+          "intent_accuracy": 1.0,
+          "agent_precision": 1.0,
+          "agent_recall": 1.0,
+          "agent_f1": 1.0,
+          "unnecessary_agent_call_rate": 0.0,
+          "missing_agent_rate": 0.0
+        },
+        "details": {
+          "expected_intent": "customer_profile",
+          "actual_intent": "customer_profile",
+          "expected_agents": [
+            "CustomerProfileAgent"
+          ],
+          "actual_agents": [
+            "CustomerProfileAgent"
+          ],
+          "missing_agents": [],
+          "unnecessary_agents": []
+        }
+      },
+      {
+        "test_id": "R002",
+        "passed": true,
+        "metrics": {
+          "intent_accuracy": 1.0,
+          "agent_precision": 0.5,
+          "agent_recall": 1.0,
+          "agent_f1": 0.6667,
+          "unnecessary_agent_call_rate": 0.0,
+          "missing_agent_rate": 0.0
+        },
+        "details": {
+          "expected_intent": "risk",
+          "actual_intent": "risk",
+          "expected_agents": [
+            "CustomerProfileAgent",
+            "ChurnPredictionAgent"
+          ],
+          "actual_agents": [
+            "ChurnPredictionAgent",
+            "CustomerProfileAgent",
+            "ExplainabilityAgent",
+            "ReasoningOrchestrator"
+          ],
+          "missing_agents": [],
+          "unnecessary_agents": []
+        }
+      },
+      {
+        "test_id": "R003",
+        "passed": true,
+        "metrics": {
+          "intent_accuracy": 1.0,
+          "agent_precision": 0.75,
+          "agent_recall": 1.0,
+          "agent_f1": 0.8571,
+          "unnecessary_agent_call_rate": 0.0,
+          "missing_agent_rate": 0.0
+        },
+        "details": {
+          "expected_intent": "risk_explanation",
+          "actual_intent": "risk_explanation",
+          "expected_agents": [
+            "CustomerProfileAgent",
+            "ChurnPredictionAgent",
+            "ExplainabilityAgent"
+          ],
+          "actual_agents": [
+            "ChurnPredictionAgent",
+            "CustomerProfileAgent",
+            "ExplainabilityAgent",
+            "ReasoningOrchestrator"
+          ],
+          "missing_agents": [],
+          "unnecessary_agents": []
+        }
+      },
+      {
+        "test_id": "R004",
+        "passed": true,
+        "metrics": {
+          "intent_accuracy": 1.0,
+          "agent_precision": 0.8333,
+          "agent_recall": 1.0,
+          "agent_f1": 0.9091,
+          "unnecessary_agent_call_rate": 0.0,
+          "missing_agent_rate": 0.0
+        },
+        "details": {
+          "expected_intent": "retention",
+          "actual_intent": "retention",
+          "expected_agents": [
+            "CustomerProfileAgent",
+            "ChurnPredictionAgent",
+            "ExplainabilityAgent",
+            "StrategyRAGAgent",
+            "RetentionAdvisorAgent"
+          ],
+          "actual_agents": [
+            "ChurnPredictionAgent",
+            "CustomerProfileAgent",
+            "ExplainabilityAgent",
+            "ReasoningOrchestrator",
+            "RetentionAdvisorAgent",
+            "StrategyRAGAgent"
+          ],
+          "missing_agents": [],
+          "unnecessary_agents": []
+        }
+      },
+      {
+        "test_id": "R005",
+        "passed": true,
+        "metrics": {
+          "intent_accuracy": 1.0,
+          "agent_precision": 0.8571,
+          "agent_recall": 1.0,
+          "agent_f1": 0.9231,
+          "unnecessary_agent_call_rate": 0.0,
+          "missing_agent_rate": 0.0
+        },
+        "details": {
+          "expected_intent": "email",
+          "actual_intent": "email",
+          "expected_agents": [
+            "CustomerProfileAgent",
+            "ChurnPredictionAgent",
+            "ExplainabilityAgent",
+            "StrategyRAGAgent",
+            "RetentionAdvisorAgent",
+            "EmailDraftingAgent"
+          ],
+          "actual_agents": [
+            "ChurnPredictionAgent",
+            "CustomerProfileAgent",
+            "EmailDraftingAgent",
+            "ExplainabilityAgent",
+            "ReasoningOrchestrator",
+            "RetentionAdvisorAgent",
+            "StrategyRAGAgent"
+          ],
+          "missing_agents": [],
+          "unnecessary_agents": []
+        }
+      }
+    ]
+  },
+  "tools": {
+    "summary": {
+      "tool_selection_accuracy": 1.0,
+      "tool_call_success_rate": 1.0,
+      "invalid_tool_call_rate": 0.0,
+      "missing_tool_call_rate": 0.0,
+      "redundant_tool_call_rate": 0.0
+    },
+    "cases": [
+      {
+        "test_id": "R001",
+        "passed": true,
+        "metrics": {
+          "tool_selection_accuracy": 1.0,
+          "tool_call_success_rate": 1.0,
+          "invalid_tool_call_rate": 0.0,
+          "missing_tool_call_rate": 0.0,
+          "redundant_tool_call_rate": 0.0
+        },
+        "details": {
+          "expected_tools": [
+            "CustomerProfileTool"
+          ],
+          "actual_tools": [
+            "CustomerProfileTool"
+          ],
+          "missing_tools": [],
+          "redundant_tools": [],
+          "failed_tools": []
+        }
+      },
+      {
+        "test_id": "R002",
+        "passed": true,
+        "metrics": {
+          "tool_selection_accuracy": 1.0,
+          "tool_call_success_rate": 1.0,
+          "invalid_tool_call_rate": 0.0,
+          "missing_tool_call_rate": 0.0,
+          "redundant_tool_call_rate": 0.0
+        },
+        "details": {
+          "expected_tools": [
+            "CustomerProfileTool",
+            "ChurnPredictionTool"
+          ],
+          "actual_tools": [
+            "ChurnPredictionTool",
+            "CustomerProfileTool",
+            "ExplainabilityTool"
+          ],
+          "missing_tools": [],
+          "redundant_tools": [],
+          "failed_tools": []
+        }
+      },
+      {
+        "test_id": "R003",
+        "passed": true,
+        "metrics": {
+          "tool_selection_accuracy": 1.0,
+          "tool_call_success_rate": 1.0,
+          "invalid_tool_call_rate": 0.0,
+          "missing_tool_call_rate": 0.0,
+          "redundant_tool_call_rate": 0.0
+        },
+        "details": {
+          "expected_tools": [
+            "CustomerProfileTool",
+            "ChurnPredictionTool",
+            "ExplainabilityTool"
+          ],
+          "actual_tools": [
+            "ChurnPredictionTool",
+            "CustomerProfileTool",
+            "ExplainabilityTool"
+          ],
+          "missing_tools": [],
+          "redundant_tools": [],
+          "failed_tools": []
+        }
+      },
+      {
+        "test_id": "R004",
+        "passed": true,
+        "metrics": {
+          "tool_selection_accuracy": 1.0,
+          "tool_call_success_rate": 1.0,
+          "invalid_tool_call_rate": 0.0,
+          "missing_tool_call_rate": 0.0,
+          "redundant_tool_call_rate": 0.0
+        },
+        "details": {
+          "expected_tools": [
+            "CustomerProfileTool",
+            "ChurnPredictionTool",
+            "ExplainabilityTool",
+            "StrategyRAGTool",
+            "RetentionTool"
+          ],
+          "actual_tools": [
+            "ChurnPredictionTool",
+            "CustomerProfileTool",
+            "ExplainabilityTool",
+            "RetentionTool",
+            "StrategyRAGTool"
+          ],
+          "missing_tools": [],
+          "redundant_tools": [],
+          "failed_tools": []
+        }
+      },
+      {
+        "test_id": "R005",
+        "passed": true,
+        "metrics": {
+          "tool_selection_accuracy": 1.0,
+          "tool_call_success_rate": 1.0,
+          "invalid_tool_call_rate": 0.0,
+          "missing_tool_call_rate": 0.0,
+          "redundant_tool_call_rate": 0.0
+        },
+        "details": {
+          "expected_tools": [
+            "CustomerProfileTool",
+            "ChurnPredictionTool",
+            "ExplainabilityTool",
+            "StrategyRAGTool",
+            "RetentionTool",
+            "EmailDraftingTool"
+          ],
+          "actual_tools": [
+            "ChurnPredictionTool",
+            "CustomerProfileTool",
+            "EmailDraftingTool",
+            "ExplainabilityTool",
+            "RetentionTool",
+            "StrategyRAGTool"
+          ],
+          "missing_tools": [],
+          "redundant_tools": [],
+          "failed_tools": []
+        }
+      }
+    ]
+  },
+  "rag": {
+    "summary": {
+      "precision_at_5": 0.25,
+      "recall_at_5": 1.0,
+      "hit_rate_at_5": 1.0,
+      "mrr": 1.0,
+      "ndcg": 1.0,
+      "context_precision": 0.25,
+      "context_recall": 1.0
+    },
+    "cases": [
+      {
+        "test_id": "G001",
+        "passed": true,
+        "metrics": {
+          "precision_at_5": 0.2,
+          "recall_at_5": 1.0,
+          "hit_rate_at_5": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "context_precision": 0.2,
+          "context_recall": 1.0
+        },
+        "details": {
+          "query": "Quelle strategie appliquer a un client sensible au prix apres une hausse de prime ?",
+          "expected_documents": [
+            "strategie_sensibilite_prix"
+          ],
+          "retrieved_documents": [
+            "strategie_sensibilite_prix",
+            "strategie_sinistre_recent",
+            "strategie_client_haute_valeur",
+            "README",
+            "strategie_renouvellement_proche"
+          ]
+        }
+      },
+      {
+        "test_id": "G002",
+        "passed": true,
+        "metrics": {
+          "precision_at_5": 0.2,
+          "recall_at_5": 1.0,
+          "hit_rate_at_5": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "context_precision": 0.2,
+          "context_recall": 1.0
+        },
+        "details": {
+          "query": "Client avec prelevements rejetes, retards de paiement et budget fragile",
+          "expected_documents": [
+            "strategie_incidents_paiement"
+          ],
+          "retrieved_documents": [
+            "strategie_incidents_paiement",
+            "strategie_reengagement_digital",
+            "README",
+            "strategie_sensibilite_prix",
+            "strategie_renouvellement_proche"
+          ]
+        }
+      },
+      {
+        "test_id": "G003",
+        "passed": true,
+        "metrics": {
+          "precision_at_5": 0.4,
+          "recall_at_5": 1.0,
+          "hit_rate_at_5": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "context_precision": 0.4,
+          "context_recall": 1.0
+        },
+        "details": {
+          "query": "Client insatisfait apres un sinistre recent et un delai d'indemnisation",
+          "expected_documents": [
+            "strategie_sinistre_recent",
+            "strategie_insatisfaction_service"
+          ],
+          "retrieved_documents": [
+            "strategie_sinistre_recent",
+            "strategie_insatisfaction_service",
+            "README",
+            "strategie_client_haute_valeur",
+            "strategie_renouvellement_proche"
+          ]
+        }
+      },
+      {
+        "test_id": "G004",
+        "passed": true,
+        "metrics": {
+          "precision_at_5": 0.2,
+          "recall_at_5": 1.0,
+          "hit_rate_at_5": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "context_precision": 0.2,
+          "context_recall": 1.0
+        },
+        "details": {
+          "query": "Que faire pour un renouvellement proche avec risque de churn eleve ?",
+          "expected_documents": [
+            "strategie_renouvellement_proche"
+          ],
+          "retrieved_documents": [
+            "strategie_renouvellement_proche",
+            "strategie_client_haute_valeur",
+            "strategie_reengagement_digital",
+            "strategie_sinistre_recent",
+            "README"
+          ]
+        }
+      }
+    ]
+  },
+  "end_to_end": {
+    "summary": {
+      "routing_score": 0.9091,
+      "tool_score": 1.0,
+      "rag_score": 1.0,
+      "groundedness_score": 1.0,
+      "error_rate": 0.0
+    },
+    "cases": [
+      {
+        "test_id": "E001",
+        "passed": true,
+        "metrics": {
+          "routing_score": 0.9091,
+          "tool_score": 1.0,
+          "rag_score": 1.0,
+          "output_field_score": 1.0,
+          "groundedness_score": 1.0,
+          "error_rate": 0.0
+        },
+        "details": {
+          "routing": {
+            "expected_intent": "retention",
+            "actual_intent": "retention",
+            "expected_agents": [
+              "CustomerProfileAgent",
+              "ChurnPredictionAgent",
+              "ExplainabilityAgent",
+              "StrategyRAGAgent",
+              "RetentionAdvisorAgent"
+            ],
+            "actual_agents": [
+              "ChurnPredictionAgent",
+              "CustomerProfileAgent",
+              "ExplainabilityAgent",
+              "ReasoningOrchestrator",
+              "RetentionAdvisorAgent",
+              "StrategyRAGAgent"
+            ],
+            "missing_agents": [],
+            "unnecessary_agents": []
+          },
+          "tools": {
+            "expected_tools": [
+              "CustomerProfileTool",
+              "ChurnPredictionTool",
+              "ExplainabilityTool",
+              "StrategyRAGTool",
+              "RetentionTool"
+            ],
+            "actual_tools": [
+              "ChurnPredictionTool",
+              "CustomerProfileTool",
+              "ExplainabilityTool",
+              "RetentionTool",
+              "StrategyRAGTool"
+            ],
+            "missing_tools": [],
+            "redundant_tools": [],
+            "failed_tools": []
+          },
+          "expected_documents": [
+            "strategie_sensibilite_prix",
+            "strategie_incidents_paiement"
+          ],
+          "actual_documents": [
+            "README",
+            "strategie_incidents_paiement",
+            "strategie_insatisfaction_service",
+            "strategie_renouvellement_proche",
+            "strategie_sensibilite_prix"
+          ],
+          "missing_output_fields": [],
+          "latency_ms": 13,
+          "errors": []
+        }
+      }
+    ]
+  },
+  "churn_model": {
+    "status": "AVAILABLE",
+    "rows": 60000,
+    "roc_auc": 0.8051,
+    "pr_auc": 0.3847,
+    "precision": 0.2955,
+    "recall": 0.0515,
+    "f1": 0.0877,
+    "log_loss": 0.354,
+    "brier_score": 0.1051,
+    "confusion_matrix": [
+      [
+        51710,
+        906
+      ],
+      [
+        7004,
+        380
+      ]
+    ],
+    "recall_at_top_10_pct": 0.1884,
+    "lift_at_top_10_pct": 1.8838
+  },
+  "agent_response": {
+    "groundedness": 0.8333,
+    "unsupported_claim_rate": 0.0,
+    "hallucination_rate": 0.0
+  },
+  "performance": {
+    "latency_p50_ms": 13.5,
+    "latency_p95_ms": 28.5,
+    "latency_p99_ms": 31.3
+  },
+  "cost": {
+    "llm_calls_per_request": "NOT_AVAILABLE",
+    "tokens_per_request": "NOT_AVAILABLE",
+    "token_cost": "NOT_AVAILABLE",
+    "reason": "The current local traces do not include provider token usage."
+  },
+  "demo": {
+    "test_id": "E001",
+    "trace": {
+      "request_id": "5c5bed1b45f34583ba3a91fd24d15857",
+      "user_query": "Le client C-45821 risque-t-il de churner prochainement ? Pourquoi et quelle action devons-nous entreprendre ?",
+      "intent": "retention",
+      "customer_id": "CUST_045821",
+      "customer_profile": {
+        "customer_id": "CUST_045821",
+        "first_name": "Camille",
+        "last_name": "Bernard",
+        "customer_segment": "HIGH_VALUE",
+        "region": "Ile-de-France",
+        "churn_probability": 0.81,
+        "churn_risk_band": "VERY_HIGH",
+        "predicted_churn_label": 1,
+        "mlflow_run_id": "fixture-model-run",
+        "price_sensitivity_score": 0.91,
+        "avg_satisfaction_score_12m": 2.1,
+        "payment_incidents_6m": 2,
+        "complaints_6m": 1,
+        "renewal_days_min": 24,
+        "days_since_last_contact": 120,
+        "total_annual_premium": 2140.0,
+        "recommended_channel": "PHONE",
+        "recommended_offer": "Revue de contrat et avantage fidelite si eligible",
+        "advisor_message": "Contacter le client sous 48h avec une revue de contrat orientee valeur.",
+        "next_best_step": "Planifier un appel conseiller sous 48h.",
+        "action_reason": "risque eleve, incidents de paiement et satisfaction faible"
+      },
+      "churn_prediction": {
+        "customer_id": "CUST_045821",
+        "churn_probability": 0.81,
+        "risk_level": "VERY_HIGH",
+        "model_version": "fixture-model-run",
+        "prediction_timestamp": "2026-09-06T09:23:25.880835Z",
+        "observation_date": null,
+        "predicted_churn_label": true
+      },
+      "shap_explanation": {
+        "scope": "global",
+        "top_positive_contributors": [
+          {
+            "feature": "price_sensitivity_score",
+            "label": "sensibilite au prix",
+            "impact_direction": "increases_churn_risk",
+            "importance_pct": 37.3,
+            "customer_value": 0.91,
+            "feature_available_for_customer": true
+          },
+          {
+            "feature": "loyalty_score",
+            "label": "score de fidelite",
+            "impact_direction": "increases_churn_risk",
+            "importance_pct": 35.7,
+            "customer_value": null,
+            "feature_available_for_customer": false
+          },
+          {
+            "feature": "service_sensitivity_score",
+            "label": "sensibilite au service",
+            "impact_direction": "decreases_churn_risk",
+            "importance_pct": 7.3,
+            "customer_value": null,
+            "feature_available_for_customer": false
+          },
+          {
+            "feature": "customer_segment",
+            "label": "segment client",
+            "impact_direction": "increases_churn_risk",
+            "importance_pct": 6.2,
+            "customer_value": "HIGH_VALUE",
+            "feature_available_for_customer": true
+          },
+          {
+            "feature": "claim_propensity_score",
+            "label": "propension aux sinistres",
+            "impact_direction": "increases_churn_risk",
+            "importance_pct": 1.8,
+            "customer_value": null,
+            "feature_available_for_customer": false
+          }
+        ],
+        "protective_factors": [],
+        "unavailable_reason": null
+      },
+      "retrieved_documents": [
+        {
+          "document_id": "strategie_insatisfaction_service",
+          "title": "Retention Strategy - Service Dissatisfaction",
+          "path": "data/docs/strategy_marketing/strategie_insatisfaction_service.md",
+          "score": 0.2211,
+          "preview": "# Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande "
+        },
+        {
+          "document_id": "strategie_incidents_paiement",
+          "title": "Retention Strategy - Payment Incidents",
+          "path": "data/docs/strategy_marketing/strategie_incidents_paiement.md",
+          "score": 0.2056,
+          "preview": "# Strategie Retention - Incidents De Paiement ## Objectif Eviter une rupture de relation lorsque le risque de churn est lie a des contraintes de paiement, des rejets de prelevement, des retards ou une fragilite budgetaire. ## Segment Cible Clients avec retards, rejets de paiement, impayes, regularisations recentes, revenu estime faible ou moyen, ou demande d'amenagement de paiement. ## Signaux A Surveiller - `payment_incidents_6m` superieur a 0; - `late_payment_count_12m` eleve; - `rejected_payment_count_12m` eleve; - revenu estime faible ou moyen; - risque de churn associe a la contrainte budgetaire. - hausse de prime combinee a un incident de paiement; - changement recent de coordonnees ba"
+        },
+        {
+          "document_id": "strategie_sensibilite_prix",
+          "title": "Retention Strategy - Price-Sensitive Customers",
+          "path": "data/docs/strategy_marketing/strategie_sensibilite_prix.md",
+          "score": 0.202,
+          "preview": "# Strategie Retention - Clients Sensibles Au Prix ## Objectif Reduire le churn des clients qui percoivent une degradation du rapport prix-valeur apres une hausse de prime, un devis concurrent ou une comparaison tarifaire defavorable. ## Segment Cible Clients avec forte sensibilite prix, hausse de prime recente, competitor price index faible, demande de devis concurrent, baisse d'engagement ou signaux de contestation tarifaire. ## Signaux A Surveiller - `premium_increase_pct_max_12m` eleve; - `competitor_price_index_avg_6m` inferieur a 0.95; - plusieurs devis concurrents recents; - `quote_count_6m` ou `competitor_quote_count_6m` en hausse; - `annual_premium_amount` important par rapport au se"
+        },
+        {
+          "document_id": "strategie_renouvellement_proche",
+          "title": "Retention Strategy - Upcoming Renewal",
+          "path": "data/docs/strategy_marketing/strategie_renouvellement_proche.md",
+          "score": 0.1501,
+          "preview": "# Strategie Retention - Renouvellement Proche ## Objectif Reduire les resiliations opportunistes autour de l'echeance contrat en contactant les clients a risque avant la fenetre critique de renouvellement. ## Segment Cible Clients avec echeance contrat proche, risque de churn moyen ou eleve, valeur client interessante, absence de contact recent ou signaux faibles de comparaison concurrentielle. ## Signaux A Surveiller - `renewal_days_min` inferieur ou egal a 45 jours; - hausse de prime recente; - faible contact recent; - produit principal auto, habitation, sante ou prevoyance; - churn probability elevee. - absence d'action retention ouverte; - devis concurrent dans les 90 derniers jours; - b"
+        },
+        {
+          "document_id": "README",
+          "title": "Corpus RAG - Strategies Marketing Et Retention",
+          "path": "data/docs/strategy_marketing/README.md",
+          "score": 0.0906,
+          "preview": "# Corpus RAG - Strategies Marketing Et Retention Ce dossier contient le corpus documentaire utilise par `StrategyRAGAgent` et par le workflow de Corrective RAG de RetainFlow. Chaque document est redige comme une fiche operationnelle pour une equipe retention assurance. Le but n'est pas de stocker du texte generique, mais de fournir au RAG des decisions metier reutilisables dans les reponses agentiques. ## Structure Des Fiches Chaque fiche contient : - le segment client cible ; - les signaux de risque observables dans les tables RetainFlow ; - le diagnostic metier a confirmer ; - la strategie recommandee ; - le canal conseille ; - un script ou message conseiller ; - les garde-fous commerciaux"
+        }
+      ],
+      "retention_recommendation": {
+        "priority": "VERY_HIGH",
+        "recommended_action": "Planifier un appel conseiller sous 48h.",
+        "facts_from_data": [
+          "reclamations sur 6 mois: 1",
+          "incidents de paiement sur 6 mois: 2",
+          "satisfaction moyenne 12 mois: 2.1",
+          "jours avant renouvellement: 24",
+          "jours depuis le dernier contact: 120"
+        ],
+        "model_results": [
+          "Probabilite de churn: 81% (VERY_HIGH)."
+        ],
+        "knowledge_base_recommendations": [
+          "Retention Strategy - Service Dissatisfaction: # Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande ",
+          "Retention Strategy - Payment Incidents: # Strategie Retention - Incidents De Paiement ## Objectif Eviter une rupture de relation lorsque le risque de churn est lie a des contraintes de paiement, des rejets de prelevement, des retards ou une fragilite budgetaire. ## Segment Cible Clients avec retards, rejets de paiement, impayes, regularisations recentes, revenu estime faible ou moyen, ou demande d'amenagement de paiement. ## Signaux A Surveiller - `payment_incidents_6m` superieur a 0; - `late_payment_count_12m` eleve; - `rejected_payment_count_12m` eleve; - revenu estime faible ou moyen; - risque de churn associe a la contrainte budgetaire. - hausse de prime combinee a un incident de paiement; - changement recent de coordonnees ba",
+          "Retention Strategy - Price-Sensitive Customers: # Strategie Retention - Clients Sensibles Au Prix ## Objectif Reduire le churn des clients qui percoivent une degradation du rapport prix-valeur apres une hausse de prime, un devis concurrent ou une comparaison tarifaire defavorable. ## Segment Cible Clients avec forte sensibilite prix, hausse de prime recente, competitor price index faible, demande de devis concurrent, baisse d'engagement ou signaux de contestation tarifaire. ## Signaux A Surveiller - `premium_increase_pct_max_12m` eleve; - `competitor_price_index_avg_6m` inferieur a 0.95; - plusieurs devis concurrents recents; - `quote_count_6m` ou `competitor_quote_count_6m` en hausse; - `annual_premium_amount` important par rapport au se",
+          "Retention Strategy - Upcoming Renewal: # Strategie Retention - Renouvellement Proche ## Objectif Reduire les resiliations opportunistes autour de l'echeance contrat en contactant les clients a risque avant la fenetre critique de renouvellement. ## Segment Cible Clients avec echeance contrat proche, risque de churn moyen ou eleve, valeur client interessante, absence de contact recent ou signaux faibles de comparaison concurrentielle. ## Signaux A Surveiller - `renewal_days_min` inferieur ou egal a 45 jours; - hausse de prime recente; - faible contact recent; - produit principal auto, habitation, sante ou prevoyance; - churn probability elevee. - absence d'action retention ouverte; - devis concurrent dans les 90 derniers jours; - b",
+          "Corpus RAG - Strategies Marketing Et Retention: # Corpus RAG - Strategies Marketing Et Retention Ce dossier contient le corpus documentaire utilise par `StrategyRAGAgent` et par le workflow de Corrective RAG de RetainFlow. Chaque document est redige comme une fiche operationnelle pour une equipe retention assurance. Le but n'est pas de stocker du texte generique, mais de fournir au RAG des decisions metier reutilisables dans les reponses agentiques. ## Structure Des Fiches Chaque fiche contient : - le segment client cible ; - les signaux de risque observables dans les tables RetainFlow ; - le diagnostic metier a confirmer ; - la strategie recommandee ; - le canal conseille ; - un script ou message conseiller ; - les garde-fous commerciaux"
+        ],
+        "llm_suggestions": [
+          "Verifier l'eligibilite commerciale avant toute offre."
+        ]
+      },
+      "generated_email": null,
+      "llm_reasoning": {},
+      "agents_used": [
+        "CustomerProfileAgent",
+        "ChurnPredictionAgent",
+        "ExplainabilityAgent",
+        "ReasoningOrchestrator",
+        "StrategyRAGAgent",
+        "RetentionAdvisorAgent"
+      ],
+      "tools_used": [
+        "CustomerProfileTool",
+        "ChurnPredictionTool",
+        "ExplainabilityTool",
+        "StrategyRAGTool",
+        "RetentionTool"
+      ],
+      "execution_order": [
+        "CustomerProfileAgent",
+        "ChurnPredictionAgent",
+        "ExplainabilityAgent",
+        "ReasoningOrchestrator",
+        "StrategyRAGAgent",
+        "RetentionAdvisorAgent"
+      ],
+      "errors": [],
+      "started_at": "2026-09-06T09:23:25.880172Z",
+      "completed_at": "2026-09-06T09:23:25.893415Z",
+      "latency_ms": 13,
+      "crewai_available": false,
+      "crewai_process": "sequential",
+      "activity": [
+        {
+          "id": "step_1",
+          "agent": "SupervisorAgent",
+          "business_label": "Request Routing",
+          "status": "completed",
+          "summary": "Request routed to retention using deterministic_crewai_fallback.",
+          "details": {
+            "intent": "retention",
+            "routing_mode": "deterministic_crewai_fallback"
+          }
+        },
+        {
+          "id": "step_2",
+          "agent": "CustomerProfileAgent",
+          "business_label": "Customer Data",
+          "status": "completed",
+          "summary": "Latest customer profile loaded for CUST_045821.",
+          "tool": "CustomerProfileTool",
+          "details": {
+            "rows": 1,
+            "sql": "fixture"
+          }
+        },
+        {
+          "id": "step_3",
+          "agent": "ChurnPredictionAgent",
+          "business_label": "Churn Prediction",
+          "status": "completed",
+          "summary": "le modele estime une probabilite de churn de 81% pour CUST_045821.",
+          "tool": "ChurnPredictionTool",
+          "details": {
+            "customer_id": "CUST_045821",
+            "churn_probability": 0.81,
+            "risk_level": "VERY_HIGH",
+            "model_version": "fixture-model-run",
+            "prediction_timestamp": "2026-09-06T09:23:25.880835Z",
+            "observation_date": null,
+            "predicted_churn_label": true
+          }
+        },
+        {
+          "id": "step_4",
+          "agent": "ExplainabilityAgent",
+          "business_label": "Risk Explanation",
+          "status": "completed",
+          "summary": "Loaded SHAP drivers. These are model contribution factors, not causal proof.",
+          "tool": "ExplainabilityTool",
+          "details": {
+            "scope": "global",
+            "drivers": 5
+          },
+          "sources": [
+            {
+              "type": "artifact",
+              "path": "/Users/surelmanda/2-LLops-Databricks-Projects/RetainFlow/reports/tables/shap_summary.csv"
+            }
+          ]
+        },
+        {
+          "id": "step_5",
+          "agent": "StrategyRAGAgent",
+          "business_label": "Retention Knowledge",
+          "status": "completed",
+          "summary": "5 targeted marketing strategies found: Retention Strategy - Service Dissatisfaction, Retention Strategy - Payment Incidents, Retention Strategy - Price-Sensitive Customers.",
+          "tool": "StrategyRAGTool",
+          "details": {
+            "documents": 5,
+            "retrieval_status": "relevant"
+          },
+          "sources": [
+            {
+              "document_id": "strategie_insatisfaction_service",
+              "title": "Retention Strategy - Service Dissatisfaction",
+              "path": "data/docs/strategy_marketing/strategie_insatisfaction_service.md",
+              "score": 0.2211,
+              "preview": "# Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande "
+            },
+            {
+              "document_id": "strategie_incidents_paiement",
+              "title": "Retention Strategy - Payment Incidents",
+              "path": "data/docs/strategy_marketing/strategie_incidents_paiement.md",
+              "score": 0.2056,
+              "preview": "# Strategie Retention - Incidents De Paiement ## Objectif Eviter une rupture de relation lorsque le risque de churn est lie a des contraintes de paiement, des rejets de prelevement, des retards ou une fragilite budgetaire. ## Segment Cible Clients avec retards, rejets de paiement, impayes, regularisations recentes, revenu estime faible ou moyen, ou demande d'amenagement de paiement. ## Signaux A Surveiller - `payment_incidents_6m` superieur a 0; - `late_payment_count_12m` eleve; - `rejected_payment_count_12m` eleve; - revenu estime faible ou moyen; - risque de churn associe a la contrainte budgetaire. - hausse de prime combinee a un incident de paiement; - changement recent de coordonnees ba"
+            },
+            {
+              "document_id": "strategie_sensibilite_prix",
+              "title": "Retention Strategy - Price-Sensitive Customers",
+              "path": "data/docs/strategy_marketing/strategie_sensibilite_prix.md",
+              "score": 0.202,
+              "preview": "# Strategie Retention - Clients Sensibles Au Prix ## Objectif Reduire le churn des clients qui percoivent une degradation du rapport prix-valeur apres une hausse de prime, un devis concurrent ou une comparaison tarifaire defavorable. ## Segment Cible Clients avec forte sensibilite prix, hausse de prime recente, competitor price index faible, demande de devis concurrent, baisse d'engagement ou signaux de contestation tarifaire. ## Signaux A Surveiller - `premium_increase_pct_max_12m` eleve; - `competitor_price_index_avg_6m` inferieur a 0.95; - plusieurs devis concurrents recents; - `quote_count_6m` ou `competitor_quote_count_6m` en hausse; - `annual_premium_amount` important par rapport au se"
+            },
+            {
+              "document_id": "strategie_renouvellement_proche",
+              "title": "Retention Strategy - Upcoming Renewal",
+              "path": "data/docs/strategy_marketing/strategie_renouvellement_proche.md",
+              "score": 0.1501,
+              "preview": "# Strategie Retention - Renouvellement Proche ## Objectif Reduire les resiliations opportunistes autour de l'echeance contrat en contactant les clients a risque avant la fenetre critique de renouvellement. ## Segment Cible Clients avec echeance contrat proche, risque de churn moyen ou eleve, valeur client interessante, absence de contact recent ou signaux faibles de comparaison concurrentielle. ## Signaux A Surveiller - `renewal_days_min` inferieur ou egal a 45 jours; - hausse de prime recente; - faible contact recent; - produit principal auto, habitation, sante ou prevoyance; - churn probability elevee. - absence d'action retention ouverte; - devis concurrent dans les 90 derniers jours; - b"
+            },
+            {
+              "document_id": "README",
+              "title": "Corpus RAG - Strategies Marketing Et Retention",
+              "path": "data/docs/strategy_marketing/README.md",
+              "score": 0.0906,
+              "preview": "# Corpus RAG - Strategies Marketing Et Retention Ce dossier contient le corpus documentaire utilise par `StrategyRAGAgent` et par le workflow de Corrective RAG de RetainFlow. Chaque document est redige comme une fiche operationnelle pour une equipe retention assurance. Le but n'est pas de stocker du texte generique, mais de fournir au RAG des decisions metier reutilisables dans les reponses agentiques. ## Structure Des Fiches Chaque fiche contient : - le segment client cible ; - les signaux de risque observables dans les tables RetainFlow ; - le diagnostic metier a confirmer ; - la strategie recommandee ; - le canal conseille ; - un script ou message conseiller ; - les garde-fous commerciaux"
+            }
+          ]
+        },
+        {
+          "id": "step_6",
+          "agent": "RetentionAdvisorAgent",
+          "business_label": "Retention Recommendation",
+          "status": "completed",
+          "summary": "Prepared a VERY_HIGH retention action from verified context.",
+          "tool": "RetentionTool",
+          "details": {
+            "priority": "VERY_HIGH",
+            "recommended_action": "Planifier un appel conseiller sous 48h.",
+            "facts_from_data": [
+              "reclamations sur 6 mois: 1",
+              "incidents de paiement sur 6 mois: 2",
+              "satisfaction moyenne 12 mois: 2.1",
+              "jours avant renouvellement: 24",
+              "jours depuis le dernier contact: 120"
+            ],
+            "model_results": [
+              "Probabilite de churn: 81% (VERY_HIGH)."
+            ],
+            "knowledge_base_recommendations": [
+              "Retention Strategy - Service Dissatisfaction: # Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande ",
+              "Retention Strategy - Payment Incidents: # Strategie Retention - Incidents De Paiement ## Objectif Eviter une rupture de relation lorsque le risque de churn est lie a des contraintes de paiement, des rejets de prelevement, des retards ou une fragilite budgetaire. ## Segment Cible Clients avec retards, rejets de paiement, impayes, regularisations recentes, revenu estime faible ou moyen, ou demande d'amenagement de paiement. ## Signaux A Surveiller - `payment_incidents_6m` superieur a 0; - `late_payment_count_12m` eleve; - `rejected_payment_count_12m` eleve; - revenu estime faible ou moyen; - risque de churn associe a la contrainte budgetaire. - hausse de prime combinee a un incident de paiement; - changement recent de coordonnees ba",
+              "Retention Strategy - Price-Sensitive Customers: # Strategie Retention - Clients Sensibles Au Prix ## Objectif Reduire le churn des clients qui percoivent une degradation du rapport prix-valeur apres une hausse de prime, un devis concurrent ou une comparaison tarifaire defavorable. ## Segment Cible Clients avec forte sensibilite prix, hausse de prime recente, competitor price index faible, demande de devis concurrent, baisse d'engagement ou signaux de contestation tarifaire. ## Signaux A Surveiller - `premium_increase_pct_max_12m` eleve; - `competitor_price_index_avg_6m` inferieur a 0.95; - plusieurs devis concurrents recents; - `quote_count_6m` ou `competitor_quote_count_6m` en hausse; - `annual_premium_amount` important par rapport au se",
+              "Retention Strategy - Upcoming Renewal: # Strategie Retention - Renouvellement Proche ## Objectif Reduire les resiliations opportunistes autour de l'echeance contrat en contactant les clients a risque avant la fenetre critique de renouvellement. ## Segment Cible Clients avec echeance contrat proche, risque de churn moyen ou eleve, valeur client interessante, absence de contact recent ou signaux faibles de comparaison concurrentielle. ## Signaux A Surveiller - `renewal_days_min` inferieur ou egal a 45 jours; - hausse de prime recente; - faible contact recent; - produit principal auto, habitation, sante ou prevoyance; - churn probability elevee. - absence d'action retention ouverte; - devis concurrent dans les 90 derniers jours; - b",
+              "Corpus RAG - Strategies Marketing Et Retention: # Corpus RAG - Strategies Marketing Et Retention Ce dossier contient le corpus documentaire utilise par `StrategyRAGAgent` et par le workflow de Corrective RAG de RetainFlow. Chaque document est redige comme une fiche operationnelle pour une equipe retention assurance. Le but n'est pas de stocker du texte generique, mais de fournir au RAG des decisions metier reutilisables dans les reponses agentiques. ## Structure Des Fiches Chaque fiche contient : - le segment client cible ; - les signaux de risque observables dans les tables RetainFlow ; - le diagnostic metier a confirmer ; - la strategie recommandee ; - le canal conseille ; - un script ou message conseiller ; - les garde-fous commerciaux"
+            ],
+            "llm_suggestions": [
+              "Verifier l'eligibilite commerciale avant toute offre."
+            ]
+          }
+        }
+      ],
+      "steps": [
+        "CustomerProfileAgent",
+        "ChurnPredictionAgent",
+        "ExplainabilityAgent",
+        "ReasoningOrchestrator",
+        "StrategyRAGAgent",
+        "RetentionAdvisorAgent"
+      ],
+      "churn_probability": 0.81,
+      "risk_level": "VERY_HIGH",
+      "model_version": "fixture-model-run",
+      "top_drivers": [
+        {
+          "feature": "price_sensitivity_score",
+          "label": "sensibilite au prix",
+          "impact_direction": "increases_churn_risk",
+          "importance_pct": 37.3,
+          "customer_value": 0.91,
+          "feature_available_for_customer": true
+        },
+        {
+          "feature": "loyalty_score",
+          "label": "score de fidelite",
+          "impact_direction": "increases_churn_risk",
+          "importance_pct": 35.7,
+          "customer_value": null,
+          "feature_available_for_customer": false
+        },
+        {
+          "feature": "service_sensitivity_score",
+          "label": "sensibilite au service",
+          "impact_direction": "decreases_churn_risk",
+          "importance_pct": 7.3,
+          "customer_value": null,
+          "feature_available_for_customer": false
+        },
+        {
+          "feature": "customer_segment",
+          "label": "segment client",
+          "impact_direction": "increases_churn_risk",
+          "importance_pct": 6.2,
+          "customer_value": "HIGH_VALUE",
+          "feature_available_for_customer": true
+        },
+        {
+          "feature": "claim_propensity_score",
+          "label": "propension aux sinistres",
+          "impact_direction": "increases_churn_risk",
+          "importance_pct": 1.8,
+          "customer_value": null,
+          "feature_available_for_customer": false
+        }
+      ],
+      "recommended_action": {
+        "priority": "VERY_HIGH",
+        "recommended_action": "Planifier un appel conseiller sous 48h.",
+        "facts_from_data": [
+          "reclamations sur 6 mois: 1",
+          "incidents de paiement sur 6 mois: 2",
+          "satisfaction moyenne 12 mois: 2.1",
+          "jours avant renouvellement: 24",
+          "jours depuis le dernier contact: 120"
+        ],
+        "model_results": [
+          "Probabilite de churn: 81% (VERY_HIGH)."
+        ],
+        "knowledge_base_recommendations": [
+          "Retention Strategy - Service Dissatisfaction: # Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande ",
+          "Retention Strategy - Payment Incidents: # Strategie Retention - Incidents De Paiement ## Objectif Eviter une rupture de relation lorsque le risque de churn est lie a des contraintes de paiement, des rejets de prelevement, des retards ou une fragilite budgetaire. ## Segment Cible Clients avec retards, rejets de paiement, impayes, regularisations recentes, revenu estime faible ou moyen, ou demande d'amenagement de paiement. ## Signaux A Surveiller - `payment_incidents_6m` superieur a 0; - `late_payment_count_12m` eleve; - `rejected_payment_count_12m` eleve; - revenu estime faible ou moyen; - risque de churn associe a la contrainte budgetaire. - hausse de prime combinee a un incident de paiement; - changement recent de coordonnees ba",
+          "Retention Strategy - Price-Sensitive Customers: # Strategie Retention - Clients Sensibles Au Prix ## Objectif Reduire le churn des clients qui percoivent une degradation du rapport prix-valeur apres une hausse de prime, un devis concurrent ou une comparaison tarifaire defavorable. ## Segment Cible Clients avec forte sensibilite prix, hausse de prime recente, competitor price index faible, demande de devis concurrent, baisse d'engagement ou signaux de contestation tarifaire. ## Signaux A Surveiller - `premium_increase_pct_max_12m` eleve; - `competitor_price_index_avg_6m` inferieur a 0.95; - plusieurs devis concurrents recents; - `quote_count_6m` ou `competitor_quote_count_6m` en hausse; - `annual_premium_amount` important par rapport au se",
+          "Retention Strategy - Upcoming Renewal: # Strategie Retention - Renouvellement Proche ## Objectif Reduire les resiliations opportunistes autour de l'echeance contrat en contactant les clients a risque avant la fenetre critique de renouvellement. ## Segment Cible Clients avec echeance contrat proche, risque de churn moyen ou eleve, valeur client interessante, absence de contact recent ou signaux faibles de comparaison concurrentielle. ## Signaux A Surveiller - `renewal_days_min` inferieur ou egal a 45 jours; - hausse de prime recente; - faible contact recent; - produit principal auto, habitation, sante ou prevoyance; - churn probability elevee. - absence d'action retention ouverte; - devis concurrent dans les 90 derniers jours; - b",
+          "Corpus RAG - Strategies Marketing Et Retention: # Corpus RAG - Strategies Marketing Et Retention Ce dossier contient le corpus documentaire utilise par `StrategyRAGAgent` et par le workflow de Corrective RAG de RetainFlow. Chaque document est redige comme une fiche operationnelle pour une equipe retention assurance. Le but n'est pas de stocker du texte generique, mais de fournir au RAG des decisions metier reutilisables dans les reponses agentiques. ## Structure Des Fiches Chaque fiche contient : - le segment client cible ; - les signaux de risque observables dans les tables RetainFlow ; - le diagnostic metier a confirmer ; - la strategie recommandee ; - le canal conseille ; - un script ou message conseiller ; - les garde-fous commerciaux"
+        ],
+        "llm_suggestions": [
+          "Verifier l'eligibilite commerciale avant toute offre."
+        ]
+      },
+      "sources": [
+        {
+          "document_id": "strategie_insatisfaction_service",
+          "title": "Retention Strategy - Service Dissatisfaction",
+          "path": "data/docs/strategy_marketing/strategie_insatisfaction_service.md",
+          "score": 0.2211,
+          "preview": "# Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande "
+        },
+        {
+          "document_id": "strategie_incidents_paiement",
+          "title": "Retention Strategy - Payment Incidents",
+          "path": "data/docs/strategy_marketing/strategie_incidents_paiement.md",
+          "score": 0.2056,
+          "preview": "# Strategie Retention - Incidents De Paiement ## Objectif Eviter une rupture de relation lorsque le risque de churn est lie a des contraintes de paiement, des rejets de prelevement, des retards ou une fragilite budgetaire. ## Segment Cible Clients avec retards, rejets de paiement, impayes, regularisations recentes, revenu estime faible ou moyen, ou demande d'amenagement de paiement. ## Signaux A Surveiller - `payment_incidents_6m` superieur a 0; - `late_payment_count_12m` eleve; - `rejected_payment_count_12m` eleve; - revenu estime faible ou moyen; - risque de churn associe a la contrainte budgetaire. - hausse de prime combinee a un incident de paiement; - changement recent de coordonnees ba"
+        },
+        {
+          "document_id": "strategie_sensibilite_prix",
+          "title": "Retention Strategy - Price-Sensitive Customers",
+          "path": "data/docs/strategy_marketing/strategie_sensibilite_prix.md",
+          "score": 0.202,
+          "preview": "# Strategie Retention - Clients Sensibles Au Prix ## Objectif Reduire le churn des clients qui percoivent une degradation du rapport prix-valeur apres une hausse de prime, un devis concurrent ou une comparaison tarifaire defavorable. ## Segment Cible Clients avec forte sensibilite prix, hausse de prime recente, competitor price index faible, demande de devis concurrent, baisse d'engagement ou signaux de contestation tarifaire. ## Signaux A Surveiller - `premium_increase_pct_max_12m` eleve; - `competitor_price_index_avg_6m` inferieur a 0.95; - plusieurs devis concurrents recents; - `quote_count_6m` ou `competitor_quote_count_6m` en hausse; - `annual_premium_amount` important par rapport au se"
+        },
+        {
+          "document_id": "strategie_renouvellement_proche",
+          "title": "Retention Strategy - Upcoming Renewal",
+          "path": "data/docs/strategy_marketing/strategie_renouvellement_proche.md",
+          "score": 0.1501,
+          "preview": "# Strategie Retention - Renouvellement Proche ## Objectif Reduire les resiliations opportunistes autour de l'echeance contrat en contactant les clients a risque avant la fenetre critique de renouvellement. ## Segment Cible Clients avec echeance contrat proche, risque de churn moyen ou eleve, valeur client interessante, absence de contact recent ou signaux faibles de comparaison concurrentielle. ## Signaux A Surveiller - `renewal_days_min` inferieur ou egal a 45 jours; - hausse de prime recente; - faible contact recent; - produit principal auto, habitation, sante ou prevoyance; - churn probability elevee. - absence d'action retention ouverte; - devis concurrent dans les 90 derniers jours; - b"
+        },
+        {
+          "document_id": "README",
+          "title": "Corpus RAG - Strategies Marketing Et Retention",
+          "path": "data/docs/strategy_marketing/README.md",
+          "score": 0.0906,
+          "preview": "# Corpus RAG - Strategies Marketing Et Retention Ce dossier contient le corpus documentaire utilise par `StrategyRAGAgent` et par le workflow de Corrective RAG de RetainFlow. Chaque document est redige comme une fiche operationnelle pour une equipe retention assurance. Le but n'est pas de stocker du texte generique, mais de fournir au RAG des decisions metier reutilisables dans les reponses agentiques. ## Structure Des Fiches Chaque fiche contient : - le segment client cible ; - les signaux de risque observables dans les tables RetainFlow ; - le diagnostic metier a confirmer ; - la strategie recommandee ; - le canal conseille ; - un script ou message conseiller ; - les garde-fous commerciaux"
+        }
+      ],
+      "answer": "le modele estime une probabilite de churn de 81% pour CUST_045821.\n\nLes principaux facteurs contribuant a cette prediction sont: sensibilite au prix, score de fidelite, sensibilite au service. Ces facteurs expliquent la prediction du modele, sans etablir une causalite.\n\nLes documents de la Knowledge Base soutiennent l'action suivante: Retention Strategy - Service Dissatisfaction: # Strategie Retention - Insatisfaction Service ## Objectif Retenir les clients dont le risque de churn est lie a une experience de service degradee : reclamation, delai trop long, dossier non resolu, manque de suivi ou insatisfaction explicite. ## Segment Cible Clients avec reclamations recentes, cas service non resolus, delais de traitement longs, satisfaction faible, interaction negative ou escalade vers un responsable. ## Signaux A Surveiller - `complaints_6m` eleve; - `unresolved_case_count_12m` superieur a 0; - `avg_satisfaction_score_12m` faible; - interactions nombreuses avec le service client; - risque de churn eleve apres incident service. - SLA depasse sur un sinistre, une demande \n\nAction recommandee: Planifier un appel conseiller sous 48h."
+    },
+    "evaluation": {
+      "routing": {
+        "expected_intent": "retention",
+        "actual_intent": "retention",
+        "expected_agents": [
+          "CustomerProfileAgent",
+          "ChurnPredictionAgent",
+          "ExplainabilityAgent",
+          "StrategyRAGAgent",
+          "RetentionAdvisorAgent"
+        ],
+        "actual_agents": [
+          "ChurnPredictionAgent",
+          "CustomerProfileAgent",
+          "ExplainabilityAgent",
+          "ReasoningOrchestrator",
+          "RetentionAdvisorAgent",
+          "StrategyRAGAgent"
+        ],
+        "missing_agents": [],
+        "unnecessary_agents": []
+      },
+      "tools": {
+        "expected_tools": [
+          "CustomerProfileTool",
+          "ChurnPredictionTool",
+          "ExplainabilityTool",
+          "StrategyRAGTool",
+          "RetentionTool"
+        ],
+        "actual_tools": [
+          "ChurnPredictionTool",
+          "CustomerProfileTool",
+          "ExplainabilityTool",
+          "RetentionTool",
+          "StrategyRAGTool"
+        ],
+        "missing_tools": [],
+        "redundant_tools": [],
+        "failed_tools": []
+      },
+      "expected_documents": [
+        "strategie_sensibilite_prix",
+        "strategie_incidents_paiement"
+      ],
+      "actual_documents": [
+        "README",
+        "strategie_incidents_paiement",
+        "strategie_insatisfaction_service",
+        "strategie_renouvellement_proche",
+        "strategie_sensibilite_prix"
+      ],
+      "missing_output_fields": [],
+      "latency_ms": 13,
+      "errors": []
+    }
+  }
+}

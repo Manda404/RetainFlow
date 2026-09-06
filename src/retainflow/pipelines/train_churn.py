@@ -142,16 +142,6 @@ def log_mlflow_dataset(
     return mlflow_dataset
 
 
-def _risk_band(probability: float) -> str:
-    if probability >= 0.08:
-        return "VERY_HIGH"
-    if probability >= 0.05:
-        return "HIGH"
-    if probability >= 0.035:
-        return "MEDIUM"
-    return "LOW"
-
-
 def save_predictions(
     config: ChurnModelConfig,
     dataset: pd.DataFrame,
@@ -172,8 +162,8 @@ def save_predictions(
                     row["customer_id"],
                     split_name,
                     round(float(probability), 6),
-                    1 if probability >= config.prediction_threshold else 0,
-                    _risk_band(float(probability)),
+                    config.thresholds.predicted_label(float(probability)),
+                    config.thresholds.risk_level(float(probability)),
                     config.registered_model_name,
                     None,
                     run_id,

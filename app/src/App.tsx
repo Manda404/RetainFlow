@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 
 import { API_BASE, chat, customerProfile, health, rowsFromResponse, type ActivityItem, type ChatResponse, type RetainFlowRow } from "./api";
-import { sampleCustomers } from "./sample-data";
 import { Button } from "./components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
 import { cn, formatMoney, formatPercent } from "./lib/utils";
@@ -73,18 +72,25 @@ function arrayValue(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(objectValue(item))) : [];
 }
 
-function riskLabel(score: number | null) {
-  if (score === null) return "Non estime";
-  if (score >= 0.75) return "Risque eleve";
-  if (score >= 0.5) return "Risque moyen";
-  return "Risque faible";
+function riskLevel(row: RetainFlowRow | undefined, payload?: ChatResponse | null) {
+  const metadataLevel = typeof payload?.metadata?.risk_level === "string" ? payload.metadata.risk_level : "";
+  return textValue(row, ["risk_level", "churn_risk_band", "priority_tier"], metadataLevel || "UNKNOWN").toUpperCase();
 }
 
-function riskClass(score: number | null) {
-  if (score === null) return "bg-slate-100 text-slate-600 ring-slate-200";
-  if (score >= 0.75) return "bg-red-50 text-red-700 ring-red-200";
-  if (score >= 0.5) return "bg-amber-50 text-amber-700 ring-amber-200";
-  return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+function riskLabel(level: string) {
+  if (level === "VERY_HIGH") return "Risque tres eleve";
+  if (level === "HIGH") return "Risque eleve";
+  if (level === "MEDIUM") return "Risque moyen";
+  if (level === "LOW") return "Risque faible";
+  return "Non estime";
+}
+
+function riskClass(level: string) {
+  if (level === "VERY_HIGH") return "bg-red-50 text-red-700 ring-red-200";
+  if (level === "HIGH") return "bg-orange-50 text-orange-700 ring-orange-200";
+  if (level === "MEDIUM") return "bg-amber-50 text-amber-700 ring-amber-200";
+  if (level === "LOW") return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+  return "bg-slate-100 text-slate-600 ring-slate-200";
 }
 
 function answerTitle(payload: ChatResponse | undefined) {
@@ -101,11 +107,19 @@ function answerTitle(payload: ChatResponse | undefined) {
   return "Analyse RetainFlow";
 }
 
+function enrichPromptWithSelectedCustomer(prompt: string, selectedId: string | null) {
+  if (!selectedId) return prompt;
+  if (/\bCUST[_-]\d+\b|\bC-\d+\b/i.test(prompt)) return prompt;
+  if (!/\b(son|sa|ses|ce client|celui-ci|celle-ci|this customer|his|her)\b/i.test(prompt)) return prompt;
+  return `${prompt} (${selectedId})`;
+}
+
 export default function App() {
   const [apiState, setApiState] = useState<"checking" | "ok" | "offline">("checking");
-  const [customers, setCustomers] = useState<RetainFlowRow[]>(sampleCustomers);
+  const [customers, setCustomers] = useState<RetainFlowRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [profileResponse, setProfileResponse] = useState<ChatResponse | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -142,7 +156,7 @@ export default function App() {
     setIsThinking(true);
 
     try {
-      const payload = await chat(prompt, 10);
+      const payload = await chat(enrichPromptWithSelectedCustomer(prompt, selectedId), 10);
       const rows = rowsFromResponse(payload);
       if (rows.length) {
         setCustomers(rows);
@@ -190,10 +204,12 @@ export default function App() {
   async function selectCustomer(id: string) {
     setSelectedId(id);
     setProfileResponse(null);
+    setProfileError(null);
     try {
       setProfileResponse(await customerProfile(id));
-    } catch {
+    } catch (error) {
       setProfileResponse(null);
+      setProfileError(error instanceof Error ? error.message : "Le profil client n'a pas pu etre charge.");
     }
   }
 
@@ -225,6 +241,7 @@ export default function App() {
               setSelectedResponseId(null);
               setSelectedId(null);
               setProfileResponse(null);
+              setProfileError(null);
             }}
             variant="outline"
             className="justify-start"
@@ -325,7 +342,7 @@ export default function App() {
         </footer>
       </main>
 
-      <AgentActivityPanel response={selectedResponse} customer={selectedCustomer} selectedId={selectedId} onPrompt={runPrompt} />
+      <AgentActivityPanel response={selectedResponse} customer={selectedCustomer} profileError={profileError} selectedId={selectedId} onPrompt={runPrompt} />
     </div>
   );
 }
@@ -438,6 +455,7 @@ function StructuredAnswer({
               {rows.slice(0, 10).map((row) => {
                 const id = rowId(row);
                 const score = numberValue(row, ["churn_probability", "prediction_probability", "risk_score"]);
+                const level = riskLevel(row);
                 return (
                   <tr key={id} className={cn("border-t", selectedId && id === selectedId && "bg-teal-50/70")}>
                     <td className="p-3">
@@ -447,7 +465,7 @@ function StructuredAnswer({
                       <p className="text-xs text-muted-foreground">{textValue(row, ["customer_segment", "region"])}</p>
                     </td>
                     <td className="p-3">
-                      <span className={cn("rounded-md px-2 py-1 text-xs font-bold ring-1", riskClass(score))}>{formatPercent(score)}</span>
+                      <span className={cn("rounded-md px-2 py-1 text-xs font-bold ring-1", riskClass(level))}>{formatPercent(score)} · {riskLabel(level)}</span>
                     </td>
                     <td className="max-w-[220px] p-3 text-slate-600">{textValue(row, ["decision_rationale", "action_reason"], "Risque churn eleve")}</td>
                     <td className="max-w-[220px] p-3 text-slate-700">{textValue(row, ["next_best_step", "recommended_action_type", "recommended_offer"])}</td>
@@ -606,11 +624,20 @@ function CustomerRiskResponse({
   const reasoning = objectValue(payload.metadata.reasoning);
   const prediction = objectValue(reasoning?.prediction);
   const signals = arrayValue(reasoning?.signals);
-  const shapDrivers = arrayValue(reasoning?.shap_drivers);
+  const shapDrivers = arrayValue(reasoning?.shap_drivers).length
+    ? arrayValue(reasoning?.shap_drivers)
+    : arrayValue(payload.metadata.top_drivers);
+  const recommendation = objectValue(payload.metadata.recommended_action);
+  const kbRecommendations = Array.isArray(recommendation?.knowledge_base_recommendations)
+    ? recommendation.knowledge_base_recommendations.map(String)
+    : [];
+  const sources = arrayValue(payload.metadata.sources);
   const llmReasoning = objectValue(payload.metadata.llm_reasoning);
   const llmUsed = llmReasoning?.used === true;
-  const probabilityLabel = String(prediction?.probability_label || formatPercent(score));
-  const riskBandLabel = String(prediction?.risk_band_label || riskLabel(score));
+  const metadataProbability = typeof payload.metadata.churn_probability === "number" ? payload.metadata.churn_probability : null;
+  const probabilityLabel = String(prediction?.probability_label || formatPercent(score ?? metadataProbability));
+  const level = riskLevel(customer, payload);
+  const riskBandLabel = String(prediction?.risk_band_label || payload.metadata.risk_level || riskLabel(level));
 
   return (
     <div className="grid gap-4">
@@ -623,7 +650,7 @@ function CustomerRiskResponse({
               {textValue(customer, ["first_name"])} {textValue(customer, ["last_name"], "")} · {textValue(customer, ["customer_segment"])} · {textValue(customer, ["region", "agency_name"])}
             </p>
           </div>
-          <span className={cn("rounded-md px-2 py-1 text-xs font-bold ring-1", riskClass(score))}>{probabilityLabel}</span>
+          <span className={cn("rounded-md px-2 py-1 text-xs font-bold ring-1", riskClass(level))}>{probabilityLabel}</span>
         </div>
         <p className="text-sm leading-6 text-slate-700">{payload.answer || fallback}</p>
         <p className="mt-3 text-xs text-muted-foreground">
@@ -679,6 +706,29 @@ function CustomerRiskResponse({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {(kbRecommendations.length > 0 || sources.length > 0) && (
+        <div className="rounded-md border bg-white p-4">
+          <p className="mb-3 text-xs font-bold uppercase text-muted-foreground">Knowledge Base</p>
+          {kbRecommendations.length > 0 && (
+            <div className="grid gap-2">
+              {kbRecommendations.slice(0, 3).map((item) => (
+                <p key={item} className="rounded-md bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700">{item}</p>
+              ))}
+            </div>
+          )}
+          {sources.length > 0 && (
+            <div className="mt-3 grid gap-2">
+              {sources.slice(0, 3).map((source) => (
+                <div key={String(source.document_id || source.path)} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs">
+                  <span className="font-semibold text-slate-800">{String(source.title || source.document_id || "Source")}</span>
+                  <span className="text-muted-foreground">{String(source.score ?? "--")}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -774,16 +824,21 @@ function Trace({ activity }: { activity: ActivityItem[] }) {
 function AgentActivityPanel({
   response,
   customer,
+  profileError,
   selectedId,
   onPrompt,
 }: {
   response: ChatResponse | null;
   customer: RetainFlowRow | undefined;
+  profileError: string | null;
   selectedId: string | null;
   onPrompt: (prompt: string) => void;
 }) {
   const score = numberValue(customer, ["churn_probability", "prediction_probability", "risk_score"]);
+  const level = riskLevel(customer, response);
   const activity = response?.metadata.activity || [];
+  const agentsUsed = Array.isArray(response?.metadata.agents_used) ? response.metadata.agents_used.map(String) : [];
+  const toolsUsed = Array.isArray(response?.metadata.tools_used) ? response.metadata.tools_used.map(String) : [];
   const hasCustomerContext = Boolean(selectedId && customer);
 
   return (
@@ -797,6 +852,12 @@ function AgentActivityPanel({
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
+            {(agentsUsed.length > 0 || toolsUsed.length > 0) && (
+              <div className="grid gap-3">
+                {agentsUsed.length > 0 && <ChipList label="Agents" values={agentsUsed} />}
+                {toolsUsed.length > 0 && <ChipList label="Tools" values={toolsUsed} />}
+              </div>
+            )}
             {activity.length ? (
               <div className="grid gap-3">
                 {activity.map((item, index) => (
@@ -816,6 +877,11 @@ function AgentActivityPanel({
               <CardDescription>{selectedId}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
+              {profileError && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                  {profileError}
+                </div>
+              )}
               <div>
                 <div className="mb-2 flex items-end justify-between gap-3">
                   <div>
@@ -826,7 +892,7 @@ function AgentActivityPanel({
                       {textValue(customer, ["customer_segment"])} · {textValue(customer, ["region", "agency_name"])}
                     </p>
                   </div>
-                  <span className={cn("rounded-md px-2 py-1 text-xs font-bold ring-1", riskClass(score))}>{formatPercent(score)}</span>
+                  <span className={cn("rounded-md px-2 py-1 text-xs font-bold ring-1", riskClass(level))}>{formatPercent(score)} · {riskLabel(level)}</span>
                 </div>
               </div>
               <Button onClick={() => onPrompt(`Pourquoi ${selectedId} est-il a risque ?`)} variant="outline">
@@ -842,6 +908,21 @@ function AgentActivityPanel({
         )}
       </div>
     </aside>
+  );
+}
+
+function ChipList({ label, values }: { label: string; values: string[] }) {
+  return (
+    <div>
+      <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">{label}</p>
+      <div className="flex flex-wrap gap-2">
+        {values.map((value) => (
+          <span key={value} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+            {value}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 

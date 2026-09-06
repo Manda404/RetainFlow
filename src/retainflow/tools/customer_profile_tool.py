@@ -22,6 +22,62 @@ class CustomerProfileTool:
         """Return profile rows for one customer ordered by latest observation date."""
         return self.sql_tool.query(
             f"""
+            WITH latest_snapshot AS (
+              SELECT *
+              FROM (
+                SELECT
+                  s.*,
+                  row_number() OVER (
+                    PARTITION BY s.customer_id
+                    ORDER BY s.observation_date DESC NULLS LAST
+                  ) AS retainflow_row_number
+                FROM {self.config.feature_fqn} s
+                WHERE s.customer_id = :customer_id
+              ) ranked_snapshot
+              WHERE retainflow_row_number = 1
+            ),
+            latest_prediction AS (
+              SELECT *
+              FROM (
+                SELECT
+                  p.*,
+                  row_number() OVER (
+                    PARTITION BY p.customer_id, p.observation_date
+                    ORDER BY p.scored_at DESC NULLS LAST, p.mlflow_run_id DESC
+                  ) AS retainflow_row_number
+                FROM {self.config.prediction_fqn} p
+                WHERE p.customer_id = :customer_id
+              ) ranked_prediction
+              WHERE retainflow_row_number = 1
+            ),
+            latest_queue AS (
+              SELECT *
+              FROM (
+                SELECT
+                  q.*,
+                  row_number() OVER (
+                    PARTITION BY q.customer_id, q.observation_date, q.mlflow_run_id
+                    ORDER BY q.priority_score DESC NULLS LAST
+                  ) AS retainflow_row_number
+                FROM {self.config.retention_queue_fqn} q
+                WHERE q.customer_id = :customer_id
+              ) ranked_queue
+              WHERE retainflow_row_number = 1
+            ),
+            latest_recommendation AS (
+              SELECT *
+              FROM (
+                SELECT
+                  r.*,
+                  row_number() OVER (
+                    PARTITION BY r.customer_id, r.observation_date, r.mlflow_run_id
+                    ORDER BY r.created_at DESC NULLS LAST, r.recommendation_id DESC
+                  ) AS retainflow_row_number
+                FROM {self.config.retention_recommendation_fqn} r
+                WHERE r.customer_id = :customer_id
+              ) ranked_recommendation
+              WHERE retainflow_row_number = 1
+            )
             SELECT
               c.customer_id,
               c.first_name,
@@ -64,21 +120,20 @@ class CustomerProfileTool:
               ON a.agency_id = c.home_agency_id
             JOIN {self.config.schema_name}.dim_geography g
               ON g.geography_id = c.geography_id
-            LEFT JOIN {self.config.feature_fqn} s
+            LEFT JOIN latest_snapshot s
               ON s.customer_id = c.customer_id
-            LEFT JOIN {self.config.prediction_fqn} p
+            LEFT JOIN latest_prediction p
               ON p.customer_id = c.customer_id
              AND p.observation_date = s.observation_date
-            LEFT JOIN {self.config.retention_queue_fqn} q
+            LEFT JOIN latest_queue q
               ON q.customer_id = c.customer_id
              AND q.observation_date = s.observation_date
              AND q.mlflow_run_id = p.mlflow_run_id
-            LEFT JOIN {self.config.retention_recommendation_fqn} r
+            LEFT JOIN latest_recommendation r
               ON r.customer_id = c.customer_id
              AND r.observation_date = s.observation_date
              AND r.mlflow_run_id = p.mlflow_run_id
             WHERE c.customer_id = :customer_id
-            ORDER BY s.observation_date DESC NULLS LAST
             """,
             params={"customer_id": customer_id},
             limit=limit,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from retainflow.agents.activity import activity_item
 from retainflow.agents.base import AgentResponse
@@ -24,8 +25,8 @@ class SQLAgent:
 
     def answer(self, question: str, limit: int = 20) -> AgentResponse:
         """Execute the best SQL template for a natural-language question."""
-        sql = self.build_sql(question)
-        result = self.sql_tool.query(sql, limit=limit)
+        sql, params = self.build_query(question)
+        result = self.sql_tool.query(sql, params=params, limit=limit)
         is_count = "total_customers" in result.dataframe.columns
         answer = f"Read-only query executed with {result.row_count} returned rows."
         business_type = "data_table"
@@ -42,6 +43,7 @@ class SQLAgent:
             data=result.dataframe,
             metadata={
                 "sql": result.sql,
+                "params": params,
                 "row_count": result.row_count,
                 "truncated": result.truncated,
                 "activity": [
@@ -69,21 +71,26 @@ class SQLAgent:
 
     def build_sql(self, question: str) -> str:
         """Select a curated SQL template from the question intent."""
+        sql, _ = self.build_query(question)
+        return sql
+
+    def build_query(self, question: str) -> tuple[str, dict[str, Any]]:
+        """Select a curated SQL template and its safe parameters."""
         lowered = question.lower()
         if self._asks_for_customer_count(lowered):
-            return self._customer_count_sql()
+            return self._customer_count_sql(), {}
         if self._asks_for_customer_data(lowered):
             return self._customer_lookup_sql(question)
         if any(word in lowered for word in ("agence", "agency")) and any(
             word in lowered for word in ("contact", "semaine", "week", "weekly")
         ):
-            return self._weekly_contacts_by_agency_sql()
+            return self._weekly_contacts_by_agency_sql(), {}
         if "region" in lowered or "région" in lowered:
-            return self._priority_by_region_sql()
+            return self._priority_by_region_sql(), {}
         if any(word in lowered for word in ("action", "recommend", "recommand")):
-            return self._recommended_actions_sql()
+            return self._recommended_actions_sql(), {}
         if self._asks_for_priority_customers(lowered):
-            return self._top_priority_clients_sql()
+            return self._top_priority_clients_sql(), {}
         raise ValueError("SQLAgent cannot map this question to a safe curated SQL template.")
 
     @staticmethod
@@ -125,14 +132,17 @@ class SQLAgent:
             and not any(term in lowered for term in churn_terms)
         )
 
-    def _customer_lookup_sql(self, question: str) -> str:
+    def _customer_lookup_sql(self, question: str) -> tuple[str, dict[str, Any]]:
         city = self._extract_after(question, ("ville de", "ville d'", "a ", "à ", "sur ", "dans "))
         region = self._extract_after(question, ("region de", "région de", "region ", "région "))
         where_clause = ""
+        params: dict[str, Any] = {}
         if city:
-            where_clause = f"WHERE lower(g.city) = lower('{self._sql_literal(city)}')"
+            where_clause = "WHERE lower(g.city) = lower(:city)"
+            params["city"] = city
         elif region:
-            where_clause = f"WHERE lower(g.region) = lower('{self._sql_literal(region)}')"
+            where_clause = "WHERE lower(g.region) = lower(:region)"
+            params["region"] = region
 
         return f"""
             SELECT
@@ -151,7 +161,7 @@ class SQLAgent:
               ON g.geography_id = c.geography_id
             {where_clause}
             ORDER BY c.customer_id
-        """
+        """, params
 
     @staticmethod
     def _extract_after(question: str, prefixes: tuple[str, ...]) -> str | None:
@@ -167,10 +177,6 @@ class SQLAgent:
             value = match.group(1).strip(" ?.!,;:")
             return value[:60] if value else None
         return None
-
-    @staticmethod
-    def _sql_literal(value: str) -> str:
-        return value.replace("'", "''")
 
     def _customer_count_sql(self) -> str:
         return f"""

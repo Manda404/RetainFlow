@@ -1,10 +1,11 @@
-"""TF-IDF retrieval for local RetainFlow strategy documents."""
+"""Hybrid local retrieval for RetainFlow strategy documents."""
 
 from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -21,6 +22,9 @@ class RetrievalResult:
     path: Path
     score: float
     preview: str
+    content: str = ""
+    source: str = "local_file"
+    metadata: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -36,12 +40,7 @@ class CorrectiveRetrievalResult:
 
 
 class StrategyRetriever:
-    """Retrieve the most relevant strategy documents for a business question.
-
-    This is a local RAG foundation: no external API key is required. It uses a
-    TF-IDF representation, which is enough to make strategy lookup deterministic
-    and testable before adding embeddings or a vector database.
-    """
+    """Retrieve strategy documents with cached lexical and fuzzy vector indexes."""
 
     def __init__(
         self,
@@ -52,6 +51,8 @@ class StrategyRetriever:
         self.docs_dir = Path(docs_dir)
         self.loader = loader or StrategyDocumentLoader(self.docs_dir)
         self.min_relevance_score = min_relevance_score
+        self._index_signature: tuple[tuple[str, float], ...] | None = None
+        self._index: dict[str, Any] | None = None
 
     def search(self, query: str, top_k: int = 5) -> list[RetrievalResult]:
         """Return ranked strategy documents for a query."""
@@ -98,16 +99,16 @@ class StrategyRetriever:
         if not documents:
             return []
 
-        corpus = [document.text for document in documents]
-        vectorizer = TfidfVectorizer(
-            strip_accents="unicode",
-            lowercase=True,
-            ngram_range=(1, 2),
-            stop_words=self._french_stop_words(),
-        )
-        document_matrix = vectorizer.fit_transform(corpus)
-        query_vector = vectorizer.transform([query])
-        scores = cosine_similarity(query_vector, document_matrix).ravel()
+        index = self._cached_index(documents)
+        lexical_scores = cosine_similarity(
+            index["lexical_vectorizer"].transform([query]),
+            index["lexical_matrix"],
+        ).ravel()
+        fuzzy_scores = cosine_similarity(
+            index["fuzzy_vectorizer"].transform([query]),
+            index["fuzzy_matrix"],
+        ).ravel()
+        scores = (0.75 * lexical_scores) + (0.25 * fuzzy_scores)
 
         ranked = sorted(
             zip(documents, scores, strict=True),
@@ -121,10 +122,39 @@ class StrategyRetriever:
                 path=document.path,
                 score=round(float(score), 4),
                 preview=self._preview(document),
+                content=document.text,
+                metadata={"retriever": "local_hybrid_tfidf", "score_components": "lexical=0.75,fuzzy=0.25"},
             )
             for document, score in ranked[:top_k]
             if score > 0
         ]
+
+    def _cached_index(self, documents: list[StrategyDocument]) -> dict[str, Any]:
+        signature = tuple((str(document.path), document.path.stat().st_mtime) for document in documents)
+        if self._index is not None and self._index_signature == signature:
+            return self._index
+
+        corpus = [document.text for document in documents]
+        lexical_vectorizer = TfidfVectorizer(
+            strip_accents="unicode",
+            lowercase=True,
+            ngram_range=(1, 2),
+            stop_words=self._french_stop_words(),
+        )
+        fuzzy_vectorizer = TfidfVectorizer(
+            strip_accents="unicode",
+            lowercase=True,
+            analyzer="char_wb",
+            ngram_range=(3, 5),
+        )
+        self._index = {
+            "lexical_vectorizer": lexical_vectorizer,
+            "lexical_matrix": lexical_vectorizer.fit_transform(corpus),
+            "fuzzy_vectorizer": fuzzy_vectorizer,
+            "fuzzy_matrix": fuzzy_vectorizer.fit_transform(corpus),
+        }
+        self._index_signature = signature
+        return self._index
 
     def _has_relevant_results(self, results: list[RetrievalResult]) -> bool:
         """Return True when at least one retrieved document clears the relevance threshold."""

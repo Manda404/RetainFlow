@@ -7,6 +7,10 @@ experiment_name: RetainFlow/churn_model
 registered_model_name: retainflow_churn_catboost
 register_model: false
 prediction_threshold: 0.14
+risk_thresholds:
+  medium: 0.14
+  high: 0.50
+  very_high: 0.75
 iterations: 500
 learning_rate: 0.05
 depth: 4

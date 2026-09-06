@@ -15,6 +15,34 @@ load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
 @dataclass(frozen=True)
+class ChurnThresholds:
+    """Central threshold contract for churn classification and business bands."""
+
+    classification_threshold: float
+    medium: float
+    high: float
+    very_high: float
+
+    def risk_level(self, probability: float | None) -> str:
+        """Map a churn probability to the configured business risk band."""
+        if probability is None:
+            return "UNKNOWN"
+        if probability >= self.very_high:
+            return "VERY_HIGH"
+        if probability >= self.high:
+            return "HIGH"
+        if probability >= self.medium:
+            return "MEDIUM"
+        return "LOW"
+
+    def predicted_label(self, probability: float | None) -> int:
+        """Map a churn probability to the binary model decision threshold."""
+        if probability is None:
+            return 0
+        return int(probability >= self.classification_threshold)
+
+
+@dataclass(frozen=True)
 class ChurnModelConfig:
     feature_table: str
     label_table: str
@@ -25,6 +53,9 @@ class ChurnModelConfig:
     registered_model_name: str
     register_model: bool
     prediction_threshold: float
+    risk_threshold_medium: float
+    risk_threshold_high: float
+    risk_threshold_very_high: float
     iterations: int
     learning_rate: float
     depth: int
@@ -86,6 +117,16 @@ class ChurnModelConfig:
     def catalog(self) -> str:
         return self.schema_name
 
+    @property
+    def thresholds(self) -> ChurnThresholds:
+        """Return the single source of truth for churn thresholds."""
+        return ChurnThresholds(
+            classification_threshold=self.prediction_threshold,
+            medium=self.risk_threshold_medium,
+            high=self.risk_threshold_high,
+            very_high=self.risk_threshold_very_high,
+        )
+
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
     config_path = Path(path)
@@ -111,6 +152,7 @@ def load_churn_model_config(path: str | Path) -> ChurnModelConfig:
     mlflow = raw.get("mlflow", {})
     mlflow_ui = mlflow.get("ui", {})
     artifacts = raw.get("artifacts", {})
+    risk_thresholds = raw.get("risk_thresholds", {})
     schema_name = str(postgres.get("schema", raw.get("schema_name", "retainflow")))
     dsn_env = str(postgres.get("dsn_env", "RETAINFLOW_POSTGRES_DSN"))
     default_dsn = str(
@@ -132,6 +174,9 @@ def load_churn_model_config(path: str | Path) -> ChurnModelConfig:
         registered_model_name=str(raw.get("registered_model_name", "retainflow_churn_catboost")),
         register_model=bool(raw.get("register_model", False)),
         prediction_threshold=float(raw.get("prediction_threshold", 0.5)),
+        risk_threshold_medium=float(risk_thresholds.get("medium", raw.get("prediction_threshold", 0.5))),
+        risk_threshold_high=float(risk_thresholds.get("high", 0.5)),
+        risk_threshold_very_high=float(risk_thresholds.get("very_high", 0.75)),
         iterations=int(raw.get("iterations", 300)),
         learning_rate=float(raw.get("learning_rate", 0.05)),
         depth=int(raw.get("depth", 6)),

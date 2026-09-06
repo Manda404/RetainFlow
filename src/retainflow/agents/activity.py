@@ -36,13 +36,21 @@ def activity_item(
     return item
 
 
-def routing_activity(step_id: str, intent: str, mode: str) -> dict[str, Any]:
+def routing_activity(
+    step_id: str,
+    intent: str,
+    mode: str,
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Create the Supervisor activity entry for a routed request."""
+    payload = {"intent": intent, "routing_mode": mode}
+    if details:
+        payload.update(details)
     return activity_item(
         id=step_id,
         agent="SupervisorAgent",
         business_label="Request Routing",
         status="completed",
         summary=f"Request routed to {intent} using {mode}.",
-        details={"intent": intent, "routing_mode": mode},
+        details=payload,
     )

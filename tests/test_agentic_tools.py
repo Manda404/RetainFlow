@@ -6,6 +6,8 @@ from retainflow.agents.base import AgentResponse
 from retainflow.agents.llm_reasoning_agent import LLMReasoningResult
 from retainflow.agents.llm_router import LLMRouter
 from retainflow.config import load_churn_model_config
+from retainflow.modeling.churn_service import ChurnModelService
+from retainflow.tools.email_tool import EmailDraftingTool
 from retainflow.tools.sql_tool import SQLTool
 from retainflow.tools.visualization_tool import VisualizationTool
 
@@ -38,7 +40,8 @@ class _FakeCustomerLookupSQLTool:
 
         assert "dim_customer" in sql
         assert "g.city" in sql
-        assert "Paris" in sql
+        assert ":city" in sql
+        assert params == {"city": "Paris"}
         frame = pd.DataFrame(
             {
                 "customer_id": ["CUST_000001"],
@@ -57,6 +60,14 @@ class _FakeRetentionAgent:
 
     def top_recommendations(self, limit: int = 5):
         return AgentResponse("RetentionAdvisorAgent", "recommendations", pd.DataFrame(), {})
+
+
+class _FailingRetentionAgent:
+    def top_clients(self, limit: int = 5):
+        raise RuntimeError("postgresql://retainflow:secret@localhost/db")
+
+    def top_recommendations(self, limit: int = 5):
+        raise RuntimeError("postgresql://retainflow:secret@localhost/db")
 
 
 class _FakeExplainabilityAgent:
@@ -203,6 +214,74 @@ def test_sql_tool_wraps_query_with_limit() -> None:
     assert "retainflow_agent_query" in wrapped
 
 
+def test_sql_tool_rejects_tables_outside_allowlist() -> None:
+    sql_tool = SQLTool(load_churn_model_config("config/churn_model.yml"))
+
+    with pytest.raises(ValueError, match="allowlist"):
+        sql_tool.validate_read_only("SELECT * FROM public.users")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DROP TABLE retainflow.dim_customer",
+        "DELETE FROM retainflow.dim_customer",
+        "UPDATE retainflow.dim_customer SET first_name = 'x'",
+        "INSERT INTO retainflow.dim_customer(customer_id) VALUES ('x')",
+        "ALTER TABLE retainflow.dim_customer ADD COLUMN x text",
+        "CREATE TABLE retainflow.x(id int)",
+        "TRUNCATE retainflow.dim_customer",
+        "GRANT SELECT ON retainflow.dim_customer TO public",
+        "SELECT * FROM retainflow.dim_customer; SELECT pg_sleep(1)",
+        "SELECT pg_sleep(1)",
+        "SELECT * FROM retainflow.dim_customer /* DROP TABLE retainflow.dim_customer */",
+    ],
+)
+def test_sql_tool_rejects_unsafe_queries_before_execution(sql: str) -> None:
+    sql_tool = SQLTool(load_churn_model_config("config/churn_model.yml"))
+
+    with pytest.raises(ValueError):
+        sql_tool.validate_read_only(sql)
+
+
+def test_churn_model_service_returns_explicit_persisted_mode() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    service = ChurnModelService(config)
+
+    prediction = service.from_profile_row(
+        {"churn_probability": 0.63, "mlflow_run_id": "run-1", "observation_date": "2026-01-01"},
+        "CUST_000123",
+    )
+
+    assert prediction.scoring_mode == "persisted"
+    assert prediction.risk_level == "HIGH"
+    assert prediction.predicted_churn_label == 1
+
+
+def test_churn_model_service_does_not_hide_missing_scores() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    service = ChurnModelService(config)
+
+    prediction = service.from_profile_row({}, "CUST_000123")
+
+    assert prediction.scoring_mode == "unavailable"
+    assert prediction.unavailable_reason
+
+
+def test_email_tool_requires_verified_recommendation_fields() -> None:
+    with pytest.raises(ValueError, match="recommended_offer"):
+        EmailDraftingTool().draft_from_recommendation(
+            pd.Series(
+                {
+                    "first_name": "Nadia",
+                    "last_name": "Martin",
+                    "recommended_channel": "EMAIL",
+                    "next_best_step": "Call before renewal.",
+                }
+            )
+        )
+
+
 def test_sql_agent_rejects_unmapped_questions() -> None:
     from retainflow.agents.sql_agent import SQLAgent
 
@@ -345,7 +424,7 @@ def test_supervisor_routes_customer_city_lookup_to_data_query() -> None:
     response = supervisor.answer("quel sont les client que j'ai dans la ville de Paris ?")
 
     assert response.business_type == "data_query"
-    assert response.metadata["routing"]["intent"] == "data_query"
+    assert response.metadata["routing"]["intent"] == "sql_analysis"
     assert response.metadata["steps"] == ["SQLAgent"]
     assert response.data.iloc[0]["city"] == "Paris"
     assert [item["agent"] for item in response.metadata["activity"]] == [
@@ -368,7 +447,7 @@ def test_supervisor_uses_llm_route_when_available() -> None:
 
     assert response.agent_name == "KPIAgent"
     assert response.metadata["routing"]["mode"] == "llm"
-    assert response.metadata["routing"]["intent"] == "kpi"
+    assert response.metadata["routing"]["intent"] == "kpi_analysis"
 
 
 def test_supervisor_priority_question_does_not_add_global_explanation() -> None:
@@ -392,6 +471,24 @@ def test_supervisor_priority_question_does_not_add_global_explanation() -> None:
     ]
 
 
+def test_supervisor_priority_question_masks_database_errors() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    supervisor = SupervisorAgent(
+        config,
+        retention_agent=_FailingRetentionAgent(),
+        explainability_agent=_FakeExplainabilityAgent(),
+        llm_router=_FakeLLMRouter(),
+    )
+
+    response = supervisor.answer("Quels clients faut-il traiter en priorite ?")
+
+    assert response.business_type == "text"
+    assert "Aucun client fictif" in response.answer
+    assert "postgresql://" not in response.answer
+    assert response.metadata["activity"][1]["status"] == "failed"
+    assert "postgresql://" not in response.metadata["activity"][1]["error"]
+
+
 def test_supervisor_does_not_guess_when_question_is_unsupported() -> None:
     config = load_churn_model_config("config/churn_model.yml")
     supervisor = SupervisorAgent(
@@ -405,13 +502,48 @@ def test_supervisor_does_not_guess_when_question_is_unsupported() -> None:
     response = supervisor.answer("peux tu analyser les contrats fournisseurs ?")
 
     assert response.business_type == "text"
-    assert response.metadata["routing"]["intent"] == "unsupported"
+    assert response.metadata["routing"]["intent"] == "unknown"
     assert response.metadata["steps"] == ["SupervisorAgent"]
     assert "Je ne peux pas traiter cette demande" in response.answer
     assert [item["agent"] for item in response.metadata["activity"]] == [
         "SupervisorAgent",
         "SupervisorAgent",
     ]
+
+
+def test_supervisor_pronoun_risk_question_requires_customer_id() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    supervisor = SupervisorAgent(
+        config,
+        retention_agent=_FakeRetentionAgent(),
+        explainability_agent=_FakeExplainabilityAgent(),
+        llm_router=_FakeLLMRouter(),
+        llm_reasoning_agent=_UnavailableLLMReasoningAgent(),
+    )
+
+    response = supervisor.answer("Quel est son risque ?")
+
+    assert response.business_type == "text"
+    assert response.metadata["routing"]["intent"] == "churn_prediction"
+    assert "Please provide a customer identifier" in response.answer
+
+
+def test_supervisor_answers_churn_definition_without_data_tools() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    supervisor = SupervisorAgent(
+        config,
+        retention_agent=_FakeRetentionAgent(),
+        explainability_agent=_FakeExplainabilityAgent(),
+        llm_router=_FakeLLMRouter(),
+        llm_reasoning_agent=_UnavailableLLMReasoningAgent(),
+    )
+
+    response = supervisor.answer("Qu’est-ce que le churn ?")
+
+    assert response.business_type == "text"
+    assert response.metadata["routing"]["intent"] == "general_knowledge"
+    assert response.metadata["steps"] == ["SupervisorAgent"]
+    assert "depart ou la perte d'un client" in response.answer
 
 
 def test_llm_router_parses_supported_intent() -> None:
@@ -450,23 +582,44 @@ def test_supervisor_routes_customer_id_question() -> None:
     assert "Top global model drivers" not in response.answer
     assert response.metadata["steps"] == [
         "CustomerProfileAgent",
-        "ExplainabilityAgent",
-        "ReasoningOrchestrator",
-    ]
-    assert response.metadata["model_context"] == "drivers"
-    assert response.metadata["reasoning"]["goal"] == "explain_customer_churn"
-    assert response.metadata["llm_reasoning"]["used"] is False
-    assert [item["agent"] for item in response.metadata["activity"]] == [
-        "SupervisorAgent",
-        "CustomerProfileAgent",
+        "ChurnPredictionAgent",
         "ExplainabilityAgent",
         "ReasoningOrchestrator",
         "LLMReasoningAgent",
     ]
-    assert response.metadata["activity"][2]["details"]["scope"] == "global"
-    assert response.metadata["activity"][3]["details"]["signals"] >= 1
+    assert response.metadata["churn_probability"] == 0.63
+    assert response.metadata["risk_level"] == "HIGH"
+    assert response.metadata["llm_reasoning"]["used"] is False
+    assert [item["agent"] for item in response.metadata["activity"]] == [
+        "SupervisorAgent",
+        "CustomerProfileAgent",
+        "ChurnPredictionAgent",
+        "ExplainabilityAgent",
+        "LLMReasoningAgent",
+    ]
+    assert response.metadata["activity"][3]["details"]["scope"] == "unavailable"
+    assert response.metadata["activity"][0]["details"]["kickoff_status"] == "completed"
+    assert response.metadata["activity"][0]["details"]["runtime"] == "crewai"
     assert response.metadata["activity"][4]["status"] == "skipped"
     assert response.data.iloc[0]["customer_id"] == "CUST_000123"
+
+
+def test_customer_specific_shap_is_not_faked_when_local_values_are_missing() -> None:
+    config = load_churn_model_config("config/churn_model.yml")
+    supervisor = SupervisorAgent(
+        config,
+        retention_agent=_FakeRetentionAgent(),
+        explainability_agent=_FakeExplainabilityAgent(),
+        customer_profile_agent=_FakeCustomerProfileAgent(),
+        llm_router=_FakeLLMRouter(),
+        llm_reasoning_agent=_UnavailableLLMReasoningAgent(),
+    )
+
+    response = supervisor.answer("Pourquoi CUST_000123 risque de churner ?")
+
+    assert response.metadata["shap_explanation"]["scope"] == "unavailable"
+    assert response.metadata["shap_explanation"]["unavailable_reason"]
+    assert "Contexte SHAP global" not in response.answer
 
 
 def test_supervisor_uses_llm_reasoning_when_available() -> None:
@@ -485,6 +638,7 @@ def test_supervisor_uses_llm_reasoning_when_available() -> None:
     assert response.answer == "Explication LLM basee sur les preuves controlees."
     assert response.metadata["steps"] == [
         "CustomerProfileAgent",
+        "ChurnPredictionAgent",
         "ExplainabilityAgent",
         "ReasoningOrchestrator",
         "LLMReasoningAgent",
@@ -558,8 +712,7 @@ def test_supervisor_overrides_llm_when_strategy_wording_is_explicit() -> None:
     )
 
     assert response.business_type == "retention_strategy"
-    assert response.metadata["routing"]["mode"] == "deterministic_override"
-    assert response.metadata["routing"]["llm_intent"] == "retention"
+    assert response.metadata["routing"]["mode"] == "deterministic"
     assert [item["agent"] for item in response.metadata["activity"]] == [
         "SupervisorAgent",
         "StrategyRAGAgent",
