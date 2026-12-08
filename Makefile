@@ -10,6 +10,8 @@ APP_HOST ?= 127.0.0.1
 APP_PORT ?= 5500
 MLFLOW_HOST ?= 127.0.0.1
 MLFLOW_PORT ?= 5050
+# Project-local MLflow store, never shared with other projects.
+MLFLOW_DIR := $(CURDIR)/mlruns
 
 PYTHON := .venv/bin/python
 POETRY := poetry
@@ -150,12 +152,13 @@ mlflow:
 		echo "MLflow deja lance: http://$(MLFLOW_HOST):$(MLFLOW_PORT)"; \
 	else \
 		echo "Lancement MLflow: http://$(MLFLOW_HOST):$(MLFLOW_PORT)"; \
-		MLFLOW_TRACKING_URI=sqlite:////Users/surelmanda/.mlflow/mlflow.db \
-		MLFLOW_REGISTRY_URI=sqlite:////Users/surelmanda/.mlflow/mlflow.db \
+		mkdir -p "$(MLFLOW_DIR)/artifacts"; \
+		MLFLOW_TRACKING_URI=sqlite:///$(MLFLOW_DIR)/mlflow.db \
+		MLFLOW_REGISTRY_URI=sqlite:///$(MLFLOW_DIR)/mlflow.db \
 			$(POETRY) run mlflow server \
-			--backend-store-uri sqlite:////Users/surelmanda/.mlflow/mlflow.db \
-			--default-artifact-root file:///Users/surelmanda/.mlflow/artifacts \
-			--registry-store-uri sqlite:////Users/surelmanda/.mlflow/mlflow.db \
+			--backend-store-uri sqlite:///$(MLFLOW_DIR)/mlflow.db \
+			--default-artifact-root file://$(MLFLOW_DIR)/artifacts \
+			--registry-store-uri sqlite:///$(MLFLOW_DIR)/mlflow.db \
 			--host $(MLFLOW_HOST) \
 			--port $(MLFLOW_PORT) \
 			--workers 1 > "$(MLFLOW_LOG)" 2>&1 & \

@@ -159,7 +159,7 @@ def load_churn_model_config(path: str | Path) -> ChurnModelConfig:
         postgres.get("default_dsn", "postgresql://retainflow:retainflow@localhost:55432/retainflow")
     )
     configured_tracking_uri = str(
-        mlflow.get("tracking_uri", "sqlite:////Users/surelmanda/.mlflow/mlflow.db")
+        mlflow.get("tracking_uri", f"sqlite:///{PROJECT_ROOT / 'mlruns' / 'mlflow.db'}")
     ).strip()
 
     return ChurnModelConfig(
@@ -192,7 +192,7 @@ def load_churn_model_config(path: str | Path) -> ChurnModelConfig:
         mlflow_enabled=bool(mlflow.get("enabled", True)),
         mlflow_tracking_uri=configured_tracking_uri,
         mlflow_artifact_uri=str(
-            mlflow.get("artifact_uri", "file:///Users/surelmanda/.mlflow/artifacts")
+            mlflow.get("artifact_uri", (PROJECT_ROOT / "mlruns" / "artifacts").as_uri())
         ),
         mlflow_log_system_metrics=bool(mlflow.get("log_system_metrics", True)),
         mlflow_ui_host=str(mlflow_ui.get("host", "127.0.0.1")),

@@ -26,8 +26,8 @@ def test_load_churn_model_config() -> None:
     assert 0 < config.prediction_threshold < 1
     assert config.postgres_dsn.endswith(":55432/retainflow")
     assert config.mlflow_enabled is True
-    assert config.mlflow_tracking_uri == "sqlite:////Users/surelmanda/.mlflow/mlflow.db"
-    assert config.mlflow_artifact_uri == "file:///Users/surelmanda/.mlflow/artifacts"
+    assert config.mlflow_tracking_uri == f"sqlite:///{PROJECT_ROOT / 'mlruns' / 'mlflow.db'}"
+    assert config.mlflow_artifact_uri == (PROJECT_ROOT / "mlruns" / "artifacts").as_uri()
     assert config.mlflow_log_system_metrics is True
     assert config.mlflow_ui_host == "127.0.0.1"
     assert config.mlflow_ui_port == 5050
@@ -69,8 +69,8 @@ def test_load_churn_model_config_uses_yaml_mlflow_backend(monkeypatch) -> None:
     monkeypatch.setenv("MLFLOW_TRACKING_URI", "file:///tmp/wrong-mlflow")
     config = load_churn_model_config("config/churn_model.yml")
 
-    assert config.mlflow_tracking_uri == "sqlite:////Users/surelmanda/.mlflow/mlflow.db"
-    assert config.mlflow_artifact_uri == "file:///Users/surelmanda/.mlflow/artifacts"
+    assert config.mlflow_tracking_uri == f"sqlite:///{PROJECT_ROOT / 'mlruns' / 'mlflow.db'}"
+    assert config.mlflow_artifact_uri == (PROJECT_ROOT / "mlruns" / "artifacts").as_uri()
 
 
 def test_churn_thresholds_separate_classification_and_business_bands() -> None:

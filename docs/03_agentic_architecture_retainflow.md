@@ -449,8 +449,7 @@ Exemple a fournir dans `.env.example`:
 
 ```bash
 RETAINFLOW_POSTGRES_DSN=postgresql://retainflow:retainflow@localhost:55432/retainflow
-MLFLOW_TRACKING_URI=sqlite:////Users/surelmanda/.mlflow/mlflow.db
-MLFLOW_ARTIFACT_URI=file:///Users/surelmanda/.mlflow/artifacts
+# MLflow : stockage local au projet (mlruns/), defini dans config/churn_model.yml
 
 RETAINFLOW_MODEL_NAME=retainflow_churn_catboost
 RETAINFLOW_MODEL_API_URL=http://127.0.0.1:8000
